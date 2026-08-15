@@ -1,5 +1,7 @@
 # Governor
 
+[![ci](https://github.com/JoaquinDG/governor/actions/workflows/ci.yml/badge.svg)](https://github.com/JoaquinDG/governor/actions/workflows/ci.yml)
+
 **A runaway-session governor for LLM agent loops.**
 
 Named after the mechanical governor on a steam engine: a dumb, deterministic
