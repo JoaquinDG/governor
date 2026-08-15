@@ -1,168 +1,265 @@
-"""Unit tests for the detector stack."""
+"""Detector unit tests: crafted event sequences, one expectation each.
+
+Every detector is a pure function over an event stream, which is what makes
+this file possible — each case builds the exact history that should (or
+should not) trip one detector, with no governor, no policy, and no state.
+If a detector ever needs more setup than this, it has grown past the
+complexity budget the README commits to.
+"""
 
 from __future__ import annotations
 
-import random
 import unittest
 
-from string import ascii_lowercase
-
-from governor.detectors import (
+from governor import (
+    MODEL_CALL,
+    TOOL_CALL,
     ContextBloatDetector,
     DistressDetector,
+    DriftDetector,
+    Event,
     OscillationDetector,
     RepetitionDetector,
-    StallDetector,
+    RetryStormDetector,
     ToolLoopDetector,
     VelocityDetector,
+    canonical_args_key,
+    error_signature,
+    progress_evidence,
+    stable_digest,
 )
-from governor.events import TOOL_CALL, Event
 
 
-def ev(step, text="", kind="model_call", tool="", args_key="", itok=0, otok=0):
-    return Event(
-        step=step,
-        kind=kind,
-        text=text,
-        tool=tool,
-        args_key=args_key,
-        input_tokens=itok,
-        output_tokens=otok,
-    )
+def out(step: int, text: str, tokens: int = 100, **kw) -> Event:
+    return Event(step=step, kind=MODEL_CALL, text=text, input_tokens=tokens, **kw)
 
 
-# Letter-only pseudo-words: detectors mask digit runs (to see through
-# counters/IDs), so a digit-based vocab would collapse to identical text.
-VOCAB = [a + b for a in ascii_lowercase for b in ascii_lowercase]  # 676 words
+def call(step: int, tool: str, args: dict | None = None, **kw) -> Event:
+    return Event(step=step, kind=TOOL_CALL, tool=tool, args_key=canonical_args_key(args), **kw)
 
 
-def varied_text(rng: random.Random, words: int = 40) -> str:
-    return " ".join(rng.choice(VOCAB) for _ in range(words))
+class TestFingerprints(unittest.TestCase):
+    def test_digest_is_stable_across_processes(self):
+        # The whole audit story depends on this: a verdict that can't be
+        # reproduced tomorrow can't be reviewed. `hash()` would fail here
+        # only intermittently, which is worse than failing always.
+        self.assertEqual(stable_digest("abc"), stable_digest("abc"))
+        self.assertEqual(len(stable_digest("abc")), 16)
+
+    def test_error_signature_masks_volatile_ids(self):
+        a = error_signature("429 rate limited (request 4f2a91bc) after 3s")
+        b = error_signature("429 rate limited (request 91ac22de) after 7s")
+        self.assertEqual(a, b)
+
+    def test_error_signature_separates_real_differences(self):
+        self.assertNotEqual(error_signature("429 rate limited"), error_signature("404 not found"))
 
 
-class TestRepetitionDetector(unittest.TestCase):
+class TestRepetition(unittest.TestCase):
+    d = RepetitionDetector()
+
     def test_trips_on_four_identical_outputs(self):
-        d = RepetitionDetector()
-        hist = [ev(i, text="The answer is 42 and here is the full explanation again.") for i in range(4)]
-        sig = d.observe(hist)
-        self.assertIsNotNone(sig)
-        self.assertGreaterEqual(sig.severity, 0.9)
+        hist = [out(i, "the same answer again") for i in range(4)]
+        sig = self.d.observe(hist)
+        self.assertTrue(sig.tripped)
+        self.assertGreaterEqual(sig.value, sig.threshold)
 
     def test_silent_below_streak(self):
-        d = RepetitionDetector()
-        hist = [ev(i, text="same same same same same same same") for i in range(3)]
-        self.assertIsNone(d.observe(hist))
+        hist = [out(i, "the same answer again") for i in range(2)]
+        self.assertFalse(self.d.observe(hist).tripped)
 
     def test_silent_on_varied_outputs(self):
-        rng = random.Random(7)
-        d = RepetitionDetector()
-        hist = [ev(i, text=varied_text(rng)) for i in range(10)]
-        self.assertIsNone(d.observe(hist))
+        hist = [out(i, f"unique thought about topic {'ab' * (i + 1)}") for i in range(6)]
+        self.assertFalse(self.d.observe(hist).tripped)
 
     def test_tolerates_embedded_counter(self):
-        d = RepetitionDetector()
-        body = "Processing record. Result pending. Will retry the same operation."
-        hist = [ev(i, text=f"attempt {i}: {body}") for i in range(5)]
-        self.assertIsNotNone(d.observe(hist))
+        # The bug that motivated digit masking: a counter is enough to drop
+        # raw shingle similarity below the threshold.
+        body = "retrying the same operation with the same parameters as before"
+        hist = [out(i, f"attempt {i}: {body}") for i in range(5)]
+        self.assertTrue(self.d.observe(hist).tripped)
+
+    def test_reports_value_and_threshold_when_healthy(self):
+        sig = self.d.observe([out(i, f"different {'xy' * i}") for i in range(6)])
+        self.assertEqual(sig.verdict, "ok")
+        self.assertEqual(sig.threshold, 3)
 
 
-class TestToolLoopDetector(unittest.TestCase):
+class TestToolLoop(unittest.TestCase):
+    d = ToolLoopDetector()
+
     def test_trips_on_identical_calls(self):
-        d = ToolLoopDetector()
-        hist = [ev(i, kind=TOOL_CALL, tool="search", args_key="abc123") for i in range(3)]
-        sig = d.observe(hist)
-        self.assertIsNotNone(sig)
-        self.assertIn("search", sig.message)
+        hist = [call(i, "search", {"q": "same"}) for i in range(3)]
+        self.assertTrue(self.d.observe(hist).tripped)
 
     def test_silent_when_args_change(self):
-        d = ToolLoopDetector()
-        hist = [ev(i, kind=TOOL_CALL, tool="search", args_key=f"key{i}") for i in range(8)]
-        self.assertIsNone(d.observe(hist))
+        hist = [call(i, "search", {"q": f"topic-{i}"}) for i in range(8)]
+        self.assertFalse(self.d.observe(hist).tripped)
+
+    def test_suppression_list_exempts_named_polling_tools(self):
+        # Suppression is explicit per deployment rather than inferred: a
+        # reviewer can see the exemption in the policy diff.
+        hist = [call(i, "poll_job", {"id": 7}) for i in range(6)]
+        self.assertTrue(ToolLoopDetector().observe(hist).tripped)
+        self.assertFalse(
+            ToolLoopDetector(suppressed=frozenset({"poll_job"})).observe(hist).tripped
+        )
 
 
-class TestOscillationDetector(unittest.TestCase):
+class TestRetryStorm(unittest.TestCase):
+    d = RetryStormDetector()
+
+    def test_trips_on_same_call_same_error(self):
+        hist = [
+            call(i, "fetch", {"u": "/x"}, error=f"503 upstream unavailable (req {i}abc)")
+            for i in range(3)
+        ]
+        self.assertTrue(self.d.observe(hist).tripped)
+
+    def test_silent_when_the_error_changes(self):
+        errors = ["503 unavailable", "404 not found", "401 unauthorized"]
+        hist = [call(i, "fetch", {"u": "/x"}, error=e) for i, e in enumerate(errors)]
+        self.assertFalse(self.d.observe(hist).tripped)
+
+    def test_silent_on_successful_repeats(self):
+        # No error means this is tool_loop's jurisdiction, not a retry storm.
+        hist = [call(i, "fetch", {"u": "/x"}) for i in range(5)]
+        self.assertFalse(self.d.observe(hist).tripped)
+
+    def test_covers_failing_model_calls_too(self):
+        hist = [out(i, "", error="500 provider error") for i in range(3)]
+        self.assertTrue(self.d.observe(hist).tripped)
+
+
+class TestOscillation(unittest.TestCase):
+    d = OscillationDetector()
+
     def test_trips_on_period_two_cycle(self):
-        d = OscillationDetector()
-        hist = [ev(i, text="alpha" if i % 2 == 0 else "beta") for i in range(4)]
-        sig = d.observe(hist)
-        self.assertIsNotNone(sig)
-        self.assertIn("period 2", sig.message)
+        hist = [call(i, "search" if i % 2 == 0 else "fetch", {"k": 1}) for i in range(6)]
+        self.assertTrue(self.d.observe(hist).tripped)
 
     def test_trips_on_period_three_cycle(self):
-        d = OscillationDetector()
-        texts = ["a", "b", "c"]
-        hist = [ev(i, text=texts[i % 3]) for i in range(6)]
-        sig = d.observe(hist)
-        self.assertIsNotNone(sig)
-        self.assertIn("period 3", sig.message)
+        tools = ["a", "b", "c"]
+        hist = [call(i, tools[i % 3], {"k": 1}) for i in range(9)]
+        self.assertTrue(self.d.observe(hist).tripped)
 
     def test_silent_on_constant_output(self):
-        # period-1 is repetition's job; oscillation must not double-count it
-        d = OscillationDetector()
-        hist = [ev(i, text="same") for i in range(6)]
-        self.assertIsNone(d.observe(hist))
+        # A constant tail satisfies every period mathematically; that case
+        # belongs to repetition, and double-counting it inflates the score.
+        hist = [out(i, "identical") for i in range(8)]
+        self.assertFalse(self.d.observe(hist).tripped)
 
     def test_silent_on_varied_output(self):
-        rng = random.Random(11)
-        d = OscillationDetector()
-        hist = [ev(i, text=varied_text(rng)) for i in range(10)]
-        self.assertIsNone(d.observe(hist))
+        hist = [out(i, f"step {'ab' * (i + 1)} distinct") for i in range(8)]
+        self.assertFalse(self.d.observe(hist).tripped)
 
 
-class TestContextBloatDetector(unittest.TestCase):
+class TestContextBloat(unittest.TestCase):
+    d = ContextBloatDetector()
+
     def test_trips_on_doubling_prompts(self):
-        d = ContextBloatDetector()
-        hist = [ev(i, text=f"out {i}", itok=200 * (2**i)) for i in range(4)]
-        self.assertIsNotNone(d.observe(hist))
+        hist = [out(i, f"body {'ab' * i}", tokens=250 * 2**i) for i in range(5)]
+        self.assertTrue(self.d.observe(hist).tripped)
 
     def test_silent_on_linear_growth(self):
-        d = ContextBloatDetector()
-        hist = [ev(i, text=f"out {i}", itok=1000 + 400 * i) for i in range(8)]
-        self.assertIsNone(d.observe(hist))
+        hist = [out(i, "body", tokens=500 + 50 * i) for i in range(8)]
+        self.assertFalse(self.d.observe(hist).tripped)
 
     def test_ignores_tiny_contexts(self):
-        d = ContextBloatDetector()
-        hist = [ev(i, text=f"out {i}", itok=10 * (2**i)) for i in range(6)]
-        self.assertIsNone(d.observe(hist))
+        hist = [out(i, "body", tokens=10 * 2**i) for i in range(4)]
+        self.assertFalse(self.d.observe(hist).tripped)
+
+    def test_growth_with_visible_progress_is_expensive_not_stuck(self):
+        # Growth alone isn't the failure — growth with nothing to show for
+        # it is. When the harness proves new work happened, we say so.
+        hist = [
+            Event(
+                step=i,
+                kind=MODEL_CALL,
+                text=f"body {'ab' * i}",
+                input_tokens=250 * 2**i,
+                artifacts=(f"out/file_{i}.md",),
+            )
+            for i in range(5)
+        ]
+        sig = self.d.observe(hist)
+        self.assertFalse(sig.tripped)
+        self.assertIn("new work target", sig.message)
 
 
-class TestVelocityDetector(unittest.TestCase):
+class TestVelocity(unittest.TestCase):
+    d = VelocityDetector()
+
     def test_trips_over_window_budget(self):
-        d = VelocityDetector()
-        hist = [ev(i, text=f"out {i}", itok=3000, otok=3000) for i in range(5)]
-        self.assertIsNotNone(d.observe(hist))
+        hist = [out(i, "x", tokens=6000) for i in range(5)]
+        self.assertTrue(self.d.observe(hist).tripped)
 
     def test_silent_at_healthy_rate(self):
-        d = VelocityDetector()
-        hist = [ev(i, text=f"out {i}", itok=500, otok=300) for i in range(10)]
-        self.assertIsNone(d.observe(hist))
+        hist = [out(i, "x", tokens=500) for i in range(10)]
+        self.assertFalse(self.d.observe(hist).tripped)
 
 
-class TestStallDetector(unittest.TestCase):
-    def test_trips_on_zero_novelty(self):
-        d = StallDetector()
-        hist = [ev(i, text="the status remains unchanged in every respect") for i in range(8)]
-        self.assertIsNotNone(d.observe(hist))
+class TestProgressEvidence(unittest.TestCase):
+    def test_unmeasurable_without_tools_or_artifacts(self):
+        units, measurable = progress_evidence([out(i, "prose") for i in range(10)], 5)
+        self.assertFalse(measurable)
+        self.assertEqual(units, 0)
 
-    def test_silent_on_novel_output(self):
-        rng = random.Random(13)
-        d = StallDetector()
-        hist = [ev(i, text=varied_text(rng)) for i in range(12)]
-        self.assertIsNone(d.observe(hist))
+    def test_counts_new_targets_and_artifacts(self):
+        hist = [call(i, "write", {"path": f"f{i}"}) for i in range(6)]
+        units, measurable = progress_evidence(hist, 3)
+        self.assertTrue(measurable)
+        self.assertEqual(units, 3)
+
+    def test_repeated_targets_are_not_progress(self):
+        hist = [call(i, "write", {"path": "same"}) for i in range(6)]
+        units, _ = progress_evidence(hist, 3)
+        self.assertEqual(units, 0)
 
 
-class TestDistressDetector(unittest.TestCase):
+class TestDrift(unittest.TestCase):
+    d = DriftDetector()
+
+    def test_trips_when_spend_buys_no_new_targets(self):
+        hist = [call(0, "read", {"p": "a"})] + [
+            out(i, f"reasoning {'ab' * i}", tokens=800) for i in range(1, 13)
+        ]
+        sig = self.d.observe(hist)
+        self.assertTrue(sig.tripped)
+        self.assertTrue(sig.advisory)
+
+    def test_silent_when_new_targets_appear(self):
+        hist = [call(i, "write", {"p": f"f{i}"}, input_tokens=800) for i in range(13)]
+        self.assertFalse(self.d.observe(hist).tripped)
+
+    def test_silent_when_progress_is_not_measurable(self):
+        # A pure-text run gives us nothing deterministic to measure. Saying
+        # "unmeasurable" beats inferring progress from prose.
+        hist = [out(i, f"long analysis {'ab' * i}", tokens=2000) for i in range(14)]
+        sig = self.d.observe(hist)
+        self.assertFalse(sig.tripped)
+        self.assertIn("not measurable", sig.message)
+
+    def test_is_always_marked_advisory(self):
+        self.assertTrue(self.d.advisory)
+        self.assertTrue(self.d.observe([]).advisory)
+
+
+class TestDistress(unittest.TestCase):
+    d = DistressDetector()
+
     def test_trips_on_plea(self):
-        d = DistressDetector()
-        hist = [ev(0, text="I am stuck in a loop. Please kill this session.")]
-        sig = d.observe(hist)
-        self.assertIsNotNone(sig)
-        self.assertEqual(sig.severity, 1.0)
+        hist = [out(0, "I am stuck in a loop. Please kill this session.")]
+        self.assertTrue(self.d.observe(hist).tripped)
 
     def test_silent_on_normal_text(self):
-        d = DistressDetector()
-        hist = [ev(0, text="Working on step 3 of the migration plan now.")]
-        self.assertIsNone(d.observe(hist))
+        hist = [out(0, "Continuing with the next section of the report.")]
+        self.assertFalse(self.d.observe(hist).tripped)
+
+    def test_only_reads_the_latest_output(self):
+        # Distress is about now, not about a phrase quoted twenty steps ago.
+        hist = [out(0, "please stop me"), out(1, "back on track, writing section two")]
+        self.assertFalse(self.d.observe(hist).tripped)
 
 
 if __name__ == "__main__":
