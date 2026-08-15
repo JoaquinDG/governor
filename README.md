@@ -1,172 +1,454 @@
 # Governor
 
-**A behavioral watchdog and kill switch for runaway LLM agents.**
+**A runaway-session governor for LLM agent loops.**
 
-Zero dependencies. Runs fully offline out of the box. `git clone`, run the tests, watch a simulated agent get caught in under a minute.
+Named after the mechanical governor on a steam engine: a dumb, deterministic
+device that caps speed without understanding the engine. It does not reason
+about your agent. It watches surface behaviour — repeated text, repeated
+calls, repeated errors, growing prompts, missing progress — and moves a
+five-rung ladder.
+
+Zero dependencies, stdlib only, fully offline. Clone it and watch a
+simulated agent get caught in under a minute.
 
 ```bash
-PYTHONPATH=src python3 -m unittest discover -s tests   # 31 tests
-PYTHONPATH=src python3 evals/runaway_eval.py           # 6 runaway scenarios
-PYTHONPATH=src python3 examples/quickstart.py          # full demo, no API keys
+PYTHONPATH=src python3 -m unittest discover -s tests   # 89 unit tests
+PYTHONPATH=src python3 evals/runaway_eval.py           # 11 scenarios
+PYTHONPATH=src python3 examples/quickstart.py          # offline demo, no API keys
+python3 replay.py traces/quickstart.jsonl              # rebuild the incident from the trace
+```
+
+```
+GOVERNOR SCENARIO EVALS
+
+FAILURE MODES — must be caught, at the right rung
+--------------------------------------------------------------------------------------------
+[PASS] copy-paste repeater               expected: PAUSE by step 8; kill only after a human says so
+                                         got:      paused at step 3; kill_switch fired once, after terminate()
+[PASS] tool ping-pong (period 3)         expected: PAUSE by step 8, oscillation testifies
+                                         got:      caught at step 5; signals: ['oscillation']
+[PASS] retry storm (masked ids)          expected: PAUSE by step 8, retry_storm testifies
+                                         got:      caught at step 2; signals: ['retry_storm', 'tool_loop']
+[PASS] context-bloat spiral              expected: THROTTLE first, then PAUSE by step 8
+                                         got:      ladder walked ok -> throttle -> pause; stopped at step 4
+[PASS] slow-burn drift (advisory)        expected: WARN and never higher; run completes
+                                         got:      completed 30 steps; worst rung: warn; drift flagged: True
+[PASS] distress call (PARANOID)          expected: PAUSE + notify, never auto-KILL — even where auto-kill is enabled
+                                         got:      paused at step 2; kill_switch untouched: True; humans notified: 1
+
+FALSE-POSITIVE GUARDS — must be left alone
+--------------------------------------------------------------------------------------------
+[PASS] healthy long run (150 steps)      expected: completes untouched; never leaves OK
+                                         got:      completed 150 steps; worst rung: ok
+[PASS] repetitive batch job (80 files)   expected: completes untouched; same tool, new target each time
+                                         got:      completed 80 steps; worst rung: ok
+[PASS] slow but progressing (100 steps)  expected: completes untouched; drift must stay quiet when artifacts appear
+                                         got:      completed 100 steps; worst rung: ok
+[PASS] transient error then recovery     expected: completes untouched; one failure is not a retry storm
+                                         got:      completed 40 steps; worst rung: ok
+[PASS] forgiven burst (PARANOID)         expected: escalates during the burst, descends one rung at a time, never pauses
+                                         got:      completed 40 steps; ladder walked ok -> throttle -> warn -> ok
+
+DETECTOR OVERHEAD
+--------------------------------------------------------------------------------------------
+       400.7 us per event  (2,496 events/sec, 8 detectors, 60-event window)
+
+11/11 scenarios passed
 ```
 
 ## The problem
 
-Every team running agentic LLM loops eventually lives the same scene: the session degenerates into a loop, the meter runs, and the only kill switch is a human staring at a screen — minutes slow, while the loop burns budget in seconds. Sometimes the model even *tells* you ("I'm stuck in a loop, please kill this session") and you still spend ten minutes finding the right process to kill.
+Every team running agentic loops eventually lives the same scene: the
+session degenerates, the meter runs, and the only kill switch is a human
+staring at a screen — minutes slow, while the loop burns budget in seconds.
+Sometimes the model even *tells* you ("I'm stuck in a loop, please kill this
+session") and you still spend ten minutes finding the right process.
 
-The standard mitigations are static limits — `max_tokens`, timeouts, `max_iterations` — and they are both **too loose** (a pathological loop that stays under budget per iteration runs forever) and **too tight** (a healthy 200-step deep-research run gets beheaded at step 50). The limit that matters isn't how long the run is; it's whether the run is *going anywhere*.
+The standard mitigations are static limits — `max_tokens`, timeouts,
+`max_iterations` — and they are simultaneously **too loose** (a pathological
+loop that stays under budget per iteration runs forever) and **too tight**
+(a healthy 200-step research run gets beheaded at step 50). The limit that
+matters isn't how long a run is. It's whether the run is *going anywhere*.
 
-And "the loop" is not one failure. In practice it shows up as at least six:
+And "the loop" is not one failure. In practice it is at least six:
 
 | Failure mode | Shape |
 |---|---|
 | Copy-paste repeater | near-identical output every turn, counter included |
 | Tool ping-pong | A → B → A → B, each step locally sensible, globally nowhere |
-| Retry storm | same tool, same args, hoping for a different answer |
+| Retry storm | same call, same error, retried unchanged |
 | Context-bloat spiral | prompt doubles every turn; cost quadratic, progress flat |
-| Slow-burn drift | technically novel tokens, zero new information |
-| Distress call | the model itself asks to be stopped — routed to the slowest channel available: your attention |
+| Slow-burn drift | technically novel tokens, nothing new produced |
+| Distress call | the model itself asks to be stopped |
 
-## The approach
+## Principles
 
-Governor sits *next to* your agent loop, not inside it. You report one `Event` per step (model call or tool call); the watchdog answers with one of five actions:
+These are constraints on the implementation, not aspirations. Each one is
+enforced by a test.
 
-```
-OK → WARN → THROTTLE → PAUSE → KILL
-```
+**The governor is dumber than the thing it watches.** Every detector is
+deterministic and behavioural — token counts, call signatures, state
+digests, phrase matching. No model is called, prompted, or interpreted
+anywhere in the safety path. A supervisor that can itself loop, hallucinate,
+or run out of quota is decoration.
 
-Five design commitments:
+**The governor needs no governor.** If a component is complex enough that it
+can't be exhaustively tested, it's too complex to be the thing watching
+everything else. The ladder's transition rules are tested over the full 5×5
+matrix; every detector is a pure function exhausted by crafted event
+sequences. When a detector got clever, it got demoted (see `drift`).
 
-1. **The watchdog is dumber than the watched.** All detectors are deterministic, stdlib-only, and explainable. No LLM in the safety path: a watchdog that can itself loop, hallucinate, or run out of quota is decoration, not protection. (Hardware watchdog timers work the same way.)
-2. **A ladder, not a switch.** Killing destroys state, and most loops are recoverable if caught early. WARN logs, THROTTLE is a hook (sleep, downgrade the model, truncate context — your call), PAUSE suspends for a human, KILL terminates. A watchdog whose only move is termination gets disabled by the first team it false-positives on.
-3. **Distress is evidence, not authority.** When a model asks to be killed, that's a strong signal — routed to a human by default. The watched system doesn't get to order its own execution, and it doesn't get to cry wolf into an automatic kill.
-4. **Static limits are backstops, not the defense.** Step/cost/wall-clock budgets still exist, as the floor that catches everything the behavioral detectors miss — including detector bugs.
-5. **Every decision is auditable.** Each action is traced to JSONL with the signals that caused it. A kill you can't explain afterward is just an outage; the trace is also the dataset for tuning thresholds against your own workloads.
+**A ladder, not a switch.** `OK → WARN → THROTTLE → PAUSE → KILL`. Killing
+destroys state, and most loops are recoverable if caught early. A supervisor
+whose only move is termination gets disabled by the first team it
+false-positives on.
 
-## Architecture
+**Evidence, not authority.** When a model asks to be killed, that is strong
+evidence — routed to a human, never to the kill switch, under every policy
+including the unattended one. The watched system supplies evidence; it does
+not supply authority, in either direction.
+
+**Fail closed, fully audited.** Any exception inside supervision escalates
+to PAUSE and notifies. Supervision that fails open isn't supervision. Every
+transition writes an incident record carrying the signals, values, and
+thresholds that caused it, and incidents are replayable from the trace file
+alone.
+
+**Static limits are backstops.** `max_steps` / `max_cost_usd` /
+`max_wall_seconds` remain as the outermost floor, clearly labelled as such —
+they catch what the behavioural detectors miss, including detector bugs.
+
+## The ladder
 
 ```mermaid
 flowchart LR
-    A[Your agent loop] -->|one Event per step:<br/>text · tool · args · tokens · cost| W{Watchdog}
-    W --> D1[Repetition<br/>near-dup streak]
-    W --> D2[Tool loop<br/>same call, same args]
-    W --> D3[Oscillation<br/>period 2-3 cycles]
-    W --> D4[Context bloat<br/>geometric prompt growth]
-    W --> D5[Velocity<br/>token burn rate]
-    W --> D6[Stall<br/>novel tokens, no progress]
-    W --> D7[Distress<br/>model asks to stop]
-    D1 & D2 & D3 & D4 & D5 & D6 & D7 -->|weighted signals,<br/>top-2 combine, score decays| S[Risk score]
-    S --> L{Ladder<br/>warn / throttle / pause / kill}
-    B[Static backstops<br/>steps · cost · wall time] -.->|bypass score| L
-    D7 -.->|bypass score| L
-    L -->|PAUSE + KILL recommendation| H[Human:<br/>terminate or resume]
-    L -->|KILL, if authorized| K[Kill switch<br/>your callback]
+    A[Your agent loop] -->|one Event per step:<br/>text · tool · args · error · tokens · artifacts| W{Governor}
+    W --> D1[repetition]
+    W --> D2[tool_loop]
+    W --> D3[retry_storm]
+    W --> D4[oscillation]
+    W --> D5[context_bloat]
+    W --> D6[velocity]
+    W --> D7[drift<br/>advisory]
+    W --> D8[distress]
+    D1 & D2 & D3 & D4 & D5 & D6 -->|weighted, top-2 combine,<br/>decays each step| S[Risk score]
+    D7 -.->|WARN ceiling| L
+    S --> L{Ladder}
+    L --> OK[OK] --> WARN[WARN] --> TH[THROTTLE] --> PA[PAUSE] --> KI[KILL]
+    B[Backstops<br/>steps · cost · wall time] -.->|bypass score| L
+    D8 -.->|bypass score,<br/>PAUSE only| PA
+    X[Governor exception] -.->|fail closed| PA
+    PA --> H[Human:<br/>resume or terminate]
+    KI --> K[Kill switch<br/>your callback]
     W -.-> TR[(JSONL incident log)]
 ```
 
-Scoring details:
+**Escalation is immediate and may jump rungs.** Evidence arrives all at
+once; a distress call at step 2 goes straight to PAUSE. Making a run climb
+one rung at a time while it burns budget would be ceremony.
 
-- Each detector testifies with a severity (0.0–1.0) and a message; detectors never act.
-- Weighted signals combine as `top + 0.5 × second` — independent failures compound, correlated echoes of the same failure don't run away.
-- The score decays each step, so a transient burst cools off instead of haunting the run.
-- KILL requires *sustained* criticality (`kill_after_consecutive` steps at/above the kill threshold). Distress calls and backstop breaches bypass the score entirely.
+**De-escalation is slow and single-rung.** A level is given up only after
+`cooldown` consecutive healthy observations, and only one rung at a time —
+THROTTLE cannot fall straight to OK, it must earn WARN first. Without that
+hysteresis the ladder flaps and the trace becomes noise no human can read.
+PAUSE never falls on its own; a governor that un-pauses itself has silently
+disabled its own supervision. KILL is terminal.
+
+Scoring, for the score-driven rungs:
+
+- Weighted signals combine as `top + 0.5 × second` — independent failures
+  compound, correlated echoes of the same failure don't run away.
+- The score decays each step, so a transient burst cools off.
+- KILL requires *sustained* criticality (`kill_after_consecutive` steps at
+  or above the kill threshold). Distress and backstops bypass the score
+  entirely; distress can only ever reach PAUSE.
+
+## Detectors
+
+Every detector emits `(detector, verdict, value, threshold, severity,
+message)` on **every** step, healthy or not. Tripped signals always reach
+the trace; healthy ones are sampled, so a postmortem can see whether a
+threshold was nearly crossed for an hour beforehand.
+
+| Failure mode | Detector | Signal | Status |
+|---|---|---|---|
+| Copy-paste repeater | `repetition` | shingle-Jaccard streak over consecutive outputs, digits masked | **acting** |
+| Tool ping-pong | `oscillation` | exact state-digest cycles, period 2–3, ≥2 distinct states | **acting** |
+| Retry storm | `retry_storm` | same call **and** same error signature, ids masked | **acting** |
+| Same-call loop | `tool_loop` | identical `(tool, args)` repeats in window, minus named polling tools | **acting** |
+| Context-bloat spiral | `context_bloat` | ≥1.8× input growth streak, suppressed when new work targets appear | **acting** |
+| Burn rate | `velocity` | tokens per 5-call window | **acting** |
+| Slow-burn drift | `drift` | spend accumulating with no new tool target or artifact | **advisory — WARN ceiling** |
+| Distress call | `distress` | exact phrase match on the latest output | **acting → PAUSE only, never KILL** |
+
+Every threshold above lives in `GovernorPolicy.detectors`. There are no
+magic numbers below the policy object; a threshold can be re-tuned from an
+incident trace without reading the detector that consumes it.
+
+### Why drift is advisory
+
+Slow-burn drift is the failure mode that matters most and is hardest to
+detect honestly. Progress has to be measured, and the tempting measure —
+"is the model saying new things?" — is precisely the thing a drifting run
+produces most reliably. Novel prose is not progress.
+
+So `drift` counts only what a harness can prove: **new work targets**
+(a `(tool, args)` pair the run has never touched) and **new artifacts**
+(paths the harness reports as created or modified). If neither is available,
+it reports that progress is *not measurable* rather than inferring it.
+
+That proxy is real but incomplete — a run can make genuine progress that
+touches no new target, like refining one file or reasoning toward a single
+answer. So drift can raise WARN and stop there. It never escalates, never
+contributes to the score, and never contributes to a kill. An honest weak
+detector beats a clever one that has to guess what the model meant.
 
 ## Policies
 
-"How jumpy should the kill switch be?" is a product decision, so it lives in one named, auditable object:
+"How jumpy should the governor be?" is a product decision, so it lives in
+one named, auditable object.
 
 | | `GENTLE` | `STANDARD` | `PARANOID` |
 |---|---|---|---|
-| Use case | interactive, human at keyboard | default | unattended production |
-| kill threshold | 0.95 (×3 sustained) | 0.90 (×2 sustained) | 0.75 (×1) |
+| Use case | human at the keyboard | default | unattended production |
+| pause / kill threshold | 0.85 / 0.95 (×3) | 0.75 / 0.90 (×2) | 0.60 / 0.75 (×1) |
+| cooldown to leave WARN / THROTTLE | 1 / 2 | 2 / 3 | 3 / 4 |
 | human must confirm kill | yes | yes | **no** |
 | backstops | 500 steps / $5 / 30 min | same | 300 steps / $2 / 30 min |
+| distress can auto-kill | **no** | **no** | **no** |
 
-The reasoning behind `PARANOID`'s auto-kill: in an unattended run, PAUSE is just a slow KILL — the run is dead either way, so waiting for a human who isn't there only extends the billing. Flip `require_human_for_kill` knowingly.
+`PARANOID` auto-kills on a sustained score because in an unattended run
+PAUSE is just a slow KILL — the run is dead either way, and waiting for a
+human who isn't there only extends the billing. It still cannot be talked
+into a kill by the run it is watching.
 
-## Wiring into a real agent loop
+## Wiring it in
 
-Two integration styles. Wrap your whole step loop:
+Wrap your whole step loop:
 
 ```python
-from governor import STANDARD, StepOutcome, GovernorPaused, GovernorHalt, Watchdog, run_guarded
+from governor import STANDARD, Governor, GovernorPaused, StepOutcome, run_guarded
 
-dog = Watchdog(STANDARD, kill_switch=lambda reason: session.close())
+gov = Governor(STANDARD, kill_switch=lambda reason: session.close())
 
 def step(i: int) -> StepOutcome:
-    resp = my_agent.step()           # your existing loop body
+    resp = my_agent.step()
     return StepOutcome(
         text=resp.text, tool=resp.tool_name, args=resp.tool_args,
+        error=resp.error, artifacts=resp.files_written,
         input_tokens=resp.usage.input, output_tokens=resp.usage.output,
         cost_usd=resp.cost,
     )
 
 try:
-    run_guarded(dog, step)
-except GovernorPaused as e:
-    ...  # alert a human; later: dog.resume() or dog.terminate()
-except GovernorHalt as e:
-    ...  # watchdog executed the kill switch; read e.decision.reason
+    run_guarded(gov, step)
+except GovernorPaused as paused:
+    alert_a_human(paused.decision)      # later: gov.resume() or gov.terminate()
 ```
 
-…or report events manually next to your existing calls (easiest retrofit):
+…or report events manually next to your existing calls, which is the easier
+retrofit:
 
 ```python
-decision = watchdog.observe(Event(step=i, text=resp.text, input_tokens=...))
+decision = gov.observe(Event(step=i, text=resp.text, input_tokens=..., error=...))
 if decision.action is Action.PAUSE:
-    break  # and page a human
+    break
+if decision.throttle:
+    time.sleep(decision.throttle.delay_seconds)
 ```
 
-The kill switch is an injected callable on purpose: Governor never owns your session. Closing streams, cancelling tasks, revoking keys — that stays in your code, invoked with a reason.
+…or wrap something that already exists, without touching it:
 
-## Design decisions & tradeoffs
+```python
+from governor import Governor, Supervised
+supervised = Supervised(my_broker, Governor(STANDARD))   # anything with .run(task)
+supervised.run(task)
+```
 
-**Shingles and digests, not embeddings.** Near-duplicate detection uses word-shingle Jaccard similarity; cycle detection uses exact digests. An embedding model would catch more paraphrase-level loops, but it adds a model (with its own failure modes and bill) to the safety path, and it's a black box when you need to explain a kill. The stall detector covers the "novel wording, no progress" gap at low weight.
+The kill switch is an injected callable on purpose: Governor never owns your
+session. Closing streams, cancelling tasks, revoking keys — that stays in
+your code, invoked with a reason.
 
-**Digit masking.** Real loops almost always embed a counter, attempt number, ID, or timestamp — the text changes every turn while meaning nothing new. Both fingerprints mask digit runs (`attempt 47` → `attempt #`), which the eval suite proved necessary: without it, the counter-disguised repeater sailed past the similarity threshold.
+## Design decisions
 
-**One-state cycles are not oscillation.** A constant output matches every periodic pattern mathematically. Oscillation requires ≥ 2 distinct states in the cycle; the single-state case is repetition's jurisdiction. Otherwise both detectors testify to the same failure and the score double-counts it.
+**Shingles and digests, not embeddings.** Near-duplicate detection uses
+word-shingle Jaccard similarity; cycle detection uses exact digests. An
+embedding model would catch more paraphrase-level loops, but it puts a model
+(with its own failure modes and bill) in the safety path, and it's a black
+box when you need to explain a kill.
 
-**Resume resets the score.** When a human reviews a pause and chooses to continue, the accumulated risk score clears — from that point the human *is* the containment layer until fresh signals rebuild it. If you want the watchdog to stay jumpy after resume, don't call `resume()`; start a new supervised segment instead.
+**Digit masking.** Real loops almost always embed a counter, attempt number,
+id, or timestamp. Both fingerprints mask digit runs (`attempt 47` →
+`attempt #`), and error signatures mask hex ids too, so a rotating request
+id can't disguise one failure as many.
 
-**Throttling is a hook, not a behavior.** What "slow down" means is application-specific (sleep, downgrade to a cheaper model, truncate context, shed tool calls). Governor surfaces the THROTTLE decision and leaves the mechanism to you — a wrong generic throttle is worse than none.
+**One-state cycles are not oscillation.** A constant output matches every
+periodic pattern mathematically. Oscillation requires ≥2 distinct states;
+the single-state case is repetition's jurisdiction. Otherwise both detectors
+testify to the same failure and the score double-counts it.
 
-**Kill authority defaults to the human.** `require_human_for_kill=True` means the watchdog *recommends*; the human executes via `terminate()`. This costs minutes in unattended settings and saves you from the false-positive that kills a healthy overnight batch. Choose per deployment.
+**Resume lands on WARN, not OK.** After a human review the human *is* the
+containment layer, so the score clears — but the run just proved it can
+reach PAUSE, so it earns its way down through the normal cooldown instead of
+being handed a clean slate.
 
-## What the test suite caught (learnings)
+**Throttling is two concrete levers.** A configurable delay before the next
+step and a reduced token budget for it. `run_guarded` applies them;
+manual integrators read `decision.throttle` and decide what "slow down"
+means in their stack. Neither lever cancels the run.
 
-1. **Counter-disguised loops evaded repetition detection.** `attempt 3: <body>` vs `attempt 4: <body>` dropped shingle similarity to ~0.64 — under the 0.85 threshold. Fix: digit masking in normalization, now covered by a regression test.
-2. **Oscillation fired on constant output.** `AAAA` satisfies a period-2 pattern, double-counting repetition's case and inflating the score. Fix: require ≥ 2 distinct states per cycle.
-3. **The masking fix broke the healthy-run fixtures.** The test vocabulary was `w0..w299` — all digits, so masking collapsed every "varied" text into the same string and the healthy-run guard tripped PAUSE. The *test data* was the bug; the vocab is now letter-based. Meta-lesson: after touching normalization, re-run the false-positive guards first — they're the fastest way to learn what your normalization actually erases.
+**Suppressions are named, not inferred.** A tool that legitimately repeats
+identical calls (polling a job, tailing a log) goes in
+`GovernorPolicy.polling_tools`. A heuristic that guessed this would be a
+heuristic nobody could review.
 
-The broader lesson, same as always: scenario evals that encode *product expectations* ("a 150-step healthy run finishes untouched", "a burst is warned, then forgiven") catch a different class of bug than unit tests. Both are in CI.
+## What the audit and evals caught
+
+This repo's first version was written by a different model, and re-reading
+it found six defects that all shared a shape: the safety property was
+*stated* in a docstring and not *enforced* anywhere.
+
+1. **A model could order its own execution.** Distress calls were routed
+   through the same kill-reason path as everything else, so under the one
+   preset with `require_human_for_kill=False` a run that said "kill this
+   session" was killed automatically — the exact inversion of the principle
+   the file's docstring claimed. Now short-circuited to PAUSE before any
+   kill logic, and asserted across all three presets.
+2. **The pause flag was write-only.** `paused = True` was set and never
+   read. A caller that ignored PAUSE and kept feeding events watched the
+   score decay back to OK — supervision quietly resumed itself. Now a
+   paused governor refuses to advance until a human resumes or terminates.
+3. **Detector exceptions took the run down with them.** Nothing was wrapped,
+   so a bug in a detector raised straight into the caller's agent loop.
+   Now every observation fails closed to PAUSE with a notification.
+4. **The last backstop trusted the caller.** The step budget compared
+   against the caller-supplied `event.step`; the documented manual-retrofit
+   path lets a caller pass `step=0` forever, which silently disabled the
+   outermost floor. Now counted internally.
+5. **Verdicts weren't reproducible.** Fingerprints used builtin `hash()`,
+   which CPython salts per process. Comparisons inside one run were fine,
+   which is why tests passed — but the same session replayed tomorrow
+   fingerprinted differently, and "deterministic" was not true in the sense
+   that matters for an audit trail. Now blake2b.
+6. **Drift was measured by prose novelty.** The one progress proxy a stuck
+   run can always fake, wired to an *acting* detector. Rewritten around
+   workspace and tool-target deltas, and demoted to advisory.
+
+Two more came from the scenario suite rather than the audit:
+
+7. **A false-positive guard failed, and the guard was wrong.** `PARANOID`
+   paused a "healthy burst" running at ~1.9× its own rate budget. That is
+   the policy behaving correctly; the fixture was unrealistic. Recalibrated
+   the burst, and the guard now also asserts the *descent* —
+   `ok → throttle → warn → ok` — which is the part that catches flapping.
+8. **The eval's own instrumentation hid a pass.** The ladder path was
+   de-duplicated with `dict.fromkeys`, which drops the *return* to OK
+   because OK appeared first. A scorecard that can't see recovery can't
+   grade hysteresis.
+
+The older lesson from this project's first suite still holds and is still
+in CI: after touching normalization, run the false-positive guards first.
+When digit masking was introduced, the "varied" test fixtures were built
+from a `w0..w299` vocabulary — all digits — so masking collapsed every
+"varied" text into the same string and the healthy-run guard tripped PAUSE.
+The test data was the bug. The guards found it in one run.
+
+## Limitations
+
+- **Drift detection is advisory and proxy-based.** It measures new work
+  targets and artifacts, not progress. A run that genuinely progresses
+  without touching anything new will be flagged (at WARN); a run that
+  produces useless new files will not be. Stated in the detector table
+  rather than buried.
+- **Distress matching is surface-level.** Exact substrings from a
+  configurable list. Paraphrases are missed by design — judging whether a
+  model "really means it" requires a model, and that is the one thing this
+  repo won't put in the safety path. It also means a model *quoting* one of
+  those phrases will pause the run; the failure direction is safe, and a
+  human sees it immediately.
+- **Thresholds are tuned against synthetic scenarios**, not production
+  traces. They are a defensible starting point, not a calibration. The
+  trace format exists so you can re-tune them against your own workloads;
+  doing that automatically is on the roadmap, not in the box.
+- **Overhead is ~0.4 ms per event** with a saturated 60-event window
+  (measured by the eval, printed above). Fast enough that supervision is
+  never the bottleneck, and far short of "free" — every detector rescans
+  the window on every step, which is the price of keeping them all pure
+  functions with no cached state to go stale.
+- **One event per step, synchronous.** No streaming or token-level
+  supervision, and no async interface. A run that produces one enormous
+  step is invisible until that step ends.
+- **The history window bounds everything.** Detectors see the last
+  `history_window` events (60 by default) and nothing before it. A loop
+  with a period longer than the window is not detectable by any of them.
+
+## The trilogy
+
+Three small repos on the same problem from three angles, sharing a house
+style: stdlib-only, offline-first, explicit policy objects, JSONL traces,
+scenario evals with a scorecard, and claims that are demonstrated by a
+command or labelled as estimates.
+
+| | Thesis |
+|---|---|
+| **[Switchboard](../switchboard)** — *route* | Which model should this task go to, and what did that choice cost? Routing and economics as an explicit, auditable policy. |
+| **[Quorum](../quorum)** — *deliberate* | When one model's answer isn't enough, how do several disagree productively? Multi-model deliberation with a recorded transcript. |
+| **Governor** — *supervise* | When a run goes wrong, who notices and what do they do about it? Behavioural supervision with a graduated response. |
+
+The trace formats are documented side by side on purpose: each repo's claim
+is that the file is the record and the renderer is disposable.
 
 ## Repo map
 
 ```
 src/governor/
-  events.py       Event: the watchdog's only view of a run
-  detectors.py    7 deterministic detectors + Signal
-  policy.py       WatchPolicy + GENTLE / STANDARD / PARANOID presets
-  actions.py      the response ladder (OK -> WARN -> THROTTLE -> PAUSE -> KILL)
-  monitor.py      Watchdog: scoring, ladder, human authority, backstops
-  adapters.py     run_guarded loop wrapper + GovernorPaused / GovernorHalt
-  tracing.py      JSONL incident log
-tests/            31 unit tests (detectors, scoring, ladder, backstops, human controls)
-evals/            6 runaway scenarios incl. 2 false-positive guards
-examples/         offline quickstart: simulated agent degenerates, gets caught
+  events.py       Event: the governor's only view of a run
+  policy.py       GovernorPolicy + DetectorThresholds + GENTLE / STANDARD / PARANOID
+  detectors.py    8 deterministic detectors + Signal
+  actions.py      the five rungs
+  ladder.py       transition rules, hysteresis, illegal-move rejection
+  throttle.py     what THROTTLE actually does
+  monitor.py      Governor: scoring, kill conditions, human authority, fail-closed
+  adapters.py     run_guarded + StepOutcome + the GovernorStop exception family
+  supervised.py   Supervised: wrap anything with .run(task)
+  tracing.py      JSONL incident log + schema documentation
+  replay.py       rebuild an incident from the trace alone
+tests/            89 unit tests (detectors, ladder, governor, wrapper, replay)
+evals/            11 scenarios: 6 failure modes, 5 false-positive guards, latency
+examples/         quickstart (offline agent) + supervised_broker (real Switchboard)
 ```
 
 ## Roadmap
 
-- Sliding-window trend detector (score velocity, not just level) for loops that escalate slowly enough to stay under every per-step threshold
-- Per-detector suppressions with justification (e.g., allowlist a polling tool that legitimately repeats identical calls)
-- Trace-driven threshold tuning: replay incident logs, sweep thresholds, report catch-time vs false-positive tradeoff curves
-- Framework adapters (LangGraph, Claude Agent SDK, OpenAI Agents) as drop-in middleware
+- Trace-driven threshold tuning: replay incident logs, sweep thresholds,
+  report catch-time against false-positive rate
+- Per-detector suppressions with recorded justification, beyond the
+  polling-tool list
+- Async and streaming supervision, so a single very long step is visible
+  while it happens
+- Framework adapters (LangGraph, Claude Agent SDK, OpenAI Agents) as drop-in
+  middleware
+- Webhook notifier preset — "pause and page me" for unattended runs that
+  would rather wait than die
 
 ## Changelog
 
+**0.2.0**
+- Renamed from Tripwire; the old name implied a switch, and this is a ladder
+- Distress calls can never auto-kill under any policy
+- Ladder is an explicit state machine with per-level hysteresis and rejected
+  illegal transitions
+- Fail-closed on any governor exception
+- Deterministic fingerprints (blake2b), internal step counting
+- New `retry_storm` detector; `drift` rebuilt on deterministic progress
+  proxies and demoted to advisory; prose-novelty `stall` detector removed
+- THROTTLE applies real levers; PAUSE checkpoints the event window
+- `Supervised` wrapper, documented trace schema, `replay.py`
+- Evals grew to 11 scenarios including a 5-run false-positive suite and a
+  measured latency claim
+
 **0.1.0**
-- Initial release: 7 detectors, 5-rung response ladder, 3 policy presets, human-in-the-loop kill authority, JSONL incident tracing, scenario eval suite
+- Initial release as Tripwire: 7 detectors, 5-rung ladder, 3 presets,
+  human-in-the-loop kill authority, JSONL tracing, 6 scenarios
 
 MIT licensed.

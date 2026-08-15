@@ -1,0 +1,35 @@
+name: ci
+
+# Unit tests and scenario evals are both gating. The evals catch a
+# different class of bug — product expectations like "a 150-step healthy run
+# finishes untouched" — and a governor that passes its unit tests while
+# killing healthy work is the failure mode that gets safety layers switched
+# off.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Unit tests
+        run: PYTHONPATH=src python3 -m unittest discover -s tests -v
+      - name: Scenario evals
+        run: PYTHONPATH=src python3 evals/runaway_eval.py
+      - name: Quickstart demo and trace replay
+        run: |
+          PYTHONPATH=src python3 examples/quickstart.py
+          python3 replay.py traces/quickstart.jsonl
+      - name: Supervised wrapper example
+        run: PYTHONPATH=src python3 examples/supervised_broker.py

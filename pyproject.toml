@@ -1,11 +1,15 @@
 [project]
 name = "governor-agent"
-version = "0.1.0"
-description = "A behavioral watchdog and kill switch for runaway LLM agents."
+version = "0.2.0"
+description = "A runaway-session governor for LLM agent loops: deterministic detectors, a graduated response ladder, and an auditable incident trace."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
+keywords = ["llm", "agents", "safety", "watchdog", "observability"]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/joaquin-diaz/governor"
 
 [build-system]
 requires = ["setuptools>=68"]
