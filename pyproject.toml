@@ -1,0 +1,15 @@
+[project]
+name = "governor-agent"
+version = "0.1.0"
+description = "A behavioral watchdog and kill switch for runaway LLM agents."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = []
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
