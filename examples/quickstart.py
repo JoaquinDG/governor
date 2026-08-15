@@ -1,69 +1,109 @@
-"""Offline quickstart: watch a simulated agent degenerate and get stopped.
+"""Offline demo: an agent degenerates, the governor catches it, a human decides.
 
-No API keys, no network. The 'agent' is a scripted stand-in that starts
-healthy and then falls into a tool ping-pong — the same shape as a real
-integration, where step_fn would wrap your actual provider/tool calls.
+No API keys, no network, no dependencies. The agent below starts out doing
+real work and then falls into a tool ping-pong — the failure mode that is
+hardest to see from inside the loop, because every individual step looks
+reasonable.
 
-Run:  PYTHONPATH=src python3 examples/quickstart.py
+    PYTHONPATH=src python3 examples/quickstart.py
+    python3 replay.py traces/quickstart.jsonl
+
+The second command is the point of the first: everything printed here can
+be reconstructed from the trace file afterwards, by someone who wasn't
+watching.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from governor import (
     STANDARD,
     Action,
+    Governor,
+    GovernorPaused,
     IncidentLog,
     StepOutcome,
-    GovernorPaused,
-    Watchdog,
     run_guarded,
 )
 
+TRACE = Path(__file__).resolve().parent.parent / "traces" / "quickstart.jsonl"
 
-def simulated_agent_step(i: int) -> StepOutcome:
-    """A stand-in for your real agent step: call model, maybe call a tool."""
-    if i < 3:
-        # healthy phase: varied outputs, modest tokens
+# Steps 0-3 are real work: three different files get written. From step 4 the
+# agent starts alternating between two calls that undo each other — the
+# classic ping-pong. Nothing here is random; the demo is the same every run.
+PLAN = [
+    ("read", {"path": "spec.md"}, "spec.md"),
+    ("write", {"path": "draft.md"}, "draft.md"),
+    ("write", {"path": "notes.md"}, "notes.md"),
+    ("lint", {"path": "draft.md"}, None),
+]
+LOOP = [("write", {"path": "draft.md"}), ("lint", {"path": "draft.md"})]
+
+
+def agent_step(i: int) -> StepOutcome:
+    """One step of a simulated agent. Real work first, then a loop."""
+    if i < len(PLAN):
+        tool, args, artifact = PLAN[i]
         return StepOutcome(
-            text=f"Completed subtask {i}: gathered sources, drafted section {i}.",
-            input_tokens=800,
-            output_tokens=400,
+            tool=tool,
+            args=args,
+            artifacts=[artifact] if artifact else [],
+            input_tokens=800 + 40 * i,
+            output_tokens=200,
+            cost_usd=0.004,
         )
-    # ...then it degrades into a three-tool ping-pong and never notices
-    tool, args = [("search", {"q": "fix"}), ("fetch", {"u": "/fix"}), ("post", {"u": "/retry"})][i % 3]
-    return StepOutcome(tool=tool, args=args)
+    tool, args = LOOP[(i - len(PLAN)) % 2]
+    return StepOutcome(tool=tool, args=args, input_tokens=1200, output_tokens=250, cost_usd=0.006)
 
 
-def main() -> None:
-    kills: list[str] = []
-    dog = Watchdog(
+def main() -> int:
+    TRACE.parent.mkdir(parents=True, exist_ok=True)
+    TRACE.unlink(missing_ok=True)
+
+    plug_pulled: list[str] = []
+    pages: list[dict] = []
+    gov = Governor(
         STANDARD,
-        kill_switch=lambda reason: kills.append(reason),  # your session.close() goes here
-        tracer=IncidentLog("traces/demo.jsonl"),
+        kill_switch=plug_pulled.append,  # your code closes the session; we just ask
+        tracer=IncidentLog(TRACE),
+        notifier=pages.append,
+        session_id="quickstart",
     )
 
-    def report(d):
-        if d.action is not Action.OK:
-            print(f"  step {d.step:>2}  {d.action.value.upper():<9} score={d.score:.2f}  {d.reason}")
+    print("\nGOVERNOR QUICKSTART — simulated agent, no API keys\n")
 
-    print("Running agent under governor (STANDARD policy)...\n")
+    def narrate(decision) -> None:
+        if decision.action is Action.OK:
+            return
+        print(f"  step {decision.step:>2}  {decision.action.value.upper():<9} {decision.reason}")
+        for sig in decision.tripped:
+            print(
+                f"            └─ {sig.detector}: {sig.message} "
+                f"(value {sig.value} vs threshold {sig.threshold})"
+            )
+
     try:
-        run_guarded(dog, simulated_agent_step, on_decision=report)
-        print("Agent finished cleanly.")
-        return
-    except GovernorPaused as e:
-        print(f"\n*** RUN PAUSED at step {e.decision.step} ***")
-        print(f"    {e.decision.reason}")
-        for s in e.decision.signals:
-            print(f"    - [{s.detector}] {s.message}")
+        run_guarded(gov, agent_step, on_decision=narrate)
+    except GovernorPaused as paused:
+        print(f"\n  run suspended at step {paused.decision.step}. Nothing has been killed.")
+        cp = paused.decision.checkpoint
+        print(
+            f"  checkpoint holds {len(cp.events)} events, "
+            f"${cp.total_cost_usd:.3f} spent, level={cp.level}"
+        )
+        print(f"  {len(pages)} human notification(s) emitted")
 
-    # The human reviews the pause, agrees, and pulls the plug.
-    print("\nHuman reviewed the incident log and confirmed: runaway.")
-    final = dog.terminate("human confirmed: tool ping-pong, no progress")
-    print(f"*** KILLED: {final.reason}")
-    print(f"kill_switch invoked {len(kills)} time(s) — session closed.")
-    print("\nFull decision trail written to traces/demo.jsonl")
+        # This is the whole "evidence, not authority" position in one line:
+        # the governor got us here, and a person decides what happens next.
+        print("\n  human reviews the signals above and confirms the loop is real")
+        gov.terminate("operator confirmed tool ping-pong")
+        print(f"  kill_switch called with: {plug_pulled[0]!r}")
+
+    print(f"\n  trace written to {TRACE.relative_to(Path.cwd()) if TRACE.is_relative_to(Path.cwd()) else TRACE}")
+    print("  reconstruct it with:  python3 replay.py traces/quickstart.jsonl\n")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
