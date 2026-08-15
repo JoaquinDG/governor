@@ -2,8 +2,8 @@
 
 KILL is last, not first. Every rung below KILL preserves the run's state so
 a human (or a higher-level controller) can still inspect, steer, or resume
-it. A watchdog whose only move is termination will be disabled by the first
-team it false-positives on.
+it. A supervisor whose only move is termination will be disabled by the
+first team it false-positives on.
 """
 
 from __future__ import annotations
