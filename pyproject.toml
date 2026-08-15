@@ -9,7 +9,7 @@ keywords = ["llm", "agents", "safety", "watchdog", "observability"]
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/joaquin-diaz/governor"
+Homepage = "https://github.com/JoaquinDG/governor"
 
 [build-system]
 requires = ["setuptools>=68"]
