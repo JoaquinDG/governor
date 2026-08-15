@@ -2,7 +2,7 @@
 
 Same philosophy as the sibling repos' routing and deliberation policies:
 "how jumpy should the governor be?" is a product decision. It belongs in
-one named, auditable object — visible in a diff, reviewable by someone who
+one named, auditable object, visible in a diff, reviewable by someone who
 will never read `detectors.py`.
 
 There are no magic numbers below this file. Every threshold a detector
@@ -80,7 +80,7 @@ class GovernorPolicy:
     - Thresholds map the risk score to ladder rungs.
     - `kill_after_consecutive` requires *sustained* criticality: one spike
       pauses; sustained spikes kill. Backstop breaches bypass this.
-      Distress calls never reach it at all — see `monitor.py`.
+      Distress calls never reach it at all; see `monitor.py`.
     - `decay` cools the score when signals stop, so a transient burst
       can't haunt a run forever.
     - `warn_cooldown` / `throttle_cooldown` are the hysteresis: a rung is
@@ -128,7 +128,7 @@ class GovernorPolicy:
     # heartbeat checks). Named per deployment, never guessed.
     polling_tools: frozenset[str] = frozenset()
 
-    # static backstops — the outermost floor, not the defense
+    # static backstops: the outermost floor, not the defense
     max_steps: int = 500
     max_cost_usd: float = 5.0
     max_wall_seconds: float = 1800.0
@@ -167,5 +167,5 @@ PARANOID = GovernorPolicy(
     # For unattended production runs: PAUSE is just a slow KILL when nobody
     # is there to resume, so PARANOID kills on sustained score breaches and
     # accepts the false-positive cost. It still never auto-kills on a
-    # distress call — that path is human-only under every policy.
+    # distress call; that path is human-only under every policy.
 )

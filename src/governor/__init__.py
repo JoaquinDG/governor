@@ -1,6 +1,6 @@
 """Governor: a runaway-session governor for LLM agent loops.
 
-Like the mechanical governor on a steam engine — dumb, deterministic, and
+Like the mechanical governor on a steam engine: dumb, deterministic, and
 speed-capping, with no understanding of the engine required. Feed it one
 event per step; it tells you when to warn, throttle, pause, or kill, and
 which signal said so.

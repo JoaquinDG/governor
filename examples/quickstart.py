@@ -1,7 +1,7 @@
 """Offline demo: an agent degenerates, the governor catches it, a human decides.
 
 No API keys, no network, no dependencies. The agent below starts out doing
-real work and then falls into a tool ping-pong — the failure mode that is
+real work and then falls into a tool ping-pong, the failure mode that is
 hardest to see from inside the loop, because every individual step looks
 reasonable.
 
@@ -30,7 +30,7 @@ from governor import (
 TRACE = Path(__file__).resolve().parent.parent / "traces" / "quickstart.jsonl"
 
 # Steps 0-3 are real work: three different files get written. From step 4 the
-# agent starts alternating between two calls that undo each other — the
+# agent starts alternating between two calls that undo each other, the
 # classic ping-pong. Nothing here is random; the demo is the same every run.
 PLAN = [
     ("read", {"path": "spec.md"}, "spec.md"),
@@ -71,7 +71,7 @@ def main() -> int:
         session_id="quickstart",
     )
 
-    print("\nGOVERNOR QUICKSTART — simulated agent, no API keys\n")
+    print("\nGOVERNOR QUICKSTART: simulated agent, no API keys\n")
 
     def narrate(decision) -> None:
         if decision.action is Action.OK:

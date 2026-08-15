@@ -1,8 +1,8 @@
 name: ci
 
 # Unit tests and scenario evals are both gating. The evals catch a
-# different class of bug — product expectations like "a 150-step healthy run
-# finishes untouched" — and a governor that passes its unit tests while
+# different class of bug: product expectations like "a 150-step healthy run
+# finishes untouched". And a governor that passes its unit tests while
 # killing healthy work is the failure mode that gets safety layers switched
 # off.
 

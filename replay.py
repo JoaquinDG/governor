@@ -4,8 +4,8 @@
     python3 replay.py traces/quickstart.jsonl [--all]
 
 The work lives in `governor.replay`; this is the front door. It exists
-because the trace format's central claim — that an incident is replayable
-from the file alone — is worth being able to check in one command, without
+because the trace format's central claim, that an incident is replayable
+from the file alone, is worth being able to check in one command, without
 knowing anything about the package layout.
 """
 

@@ -6,7 +6,7 @@ the first team it burns; a supervisor with rungs can be wrong cheaply.
 
 Two rules make the rungs mean something:
 
-**Escalation is immediate and may jump.** Evidence arrives all at once —
+**Escalation is immediate and may jump.** Evidence arrives all at once:
 a distress call at step 2 goes straight to PAUSE. Making a run climb
 OK → WARN → THROTTLE while it burns budget would be ceremony.
 
@@ -14,7 +14,7 @@ OK → WARN → THROTTLE while it burns budget would be ceremony.
 `cooldown` consecutive healthy observations, and only one rung at a time.
 Without that hysteresis the ladder flaps: one healthy step drops it to OK,
 the next unhealthy step raises it again, and the trace becomes noise no
-human can read. THROTTLE therefore cannot fall straight to OK — it must
+human can read. THROTTLE therefore cannot fall straight to OK; it must
 pass through WARN, earning the drop twice.
 
 PAUSE never falls on its own: a paused run is waiting on a human, and a
@@ -98,7 +98,7 @@ class Ladder:
             if self.healthy_streak >= self.cooldown_for(self.level):
                 self._move(Action(_one_rung_down(self.level)))
         else:
-            # Signals still justify exactly this rung — the streak restarts.
+            # Signals still justify exactly this rung, so the streak restarts.
             self.healthy_streak = 0
         return self.level
 
@@ -120,7 +120,7 @@ class Ladder:
     def force(self, to: Action) -> Action:
         """Apply a transition directly, validating it first.
 
-        Used by the governor for the paths that bypass scoring entirely —
+        Used by the governor for the paths that bypass scoring entirely:
         backstop breaches, distress calls, and the fail-closed handler.
         """
         self._move(to)

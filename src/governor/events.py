@@ -1,11 +1,11 @@
 """The event model: the governor's only view of a run.
 
-The governor never sees prompts, weights, or provider internals — only a
+The governor never sees prompts, weights, or provider internals, only a
 stream of Events. That constraint is deliberate: a safety layer that needs
 model internals to work can't be ported between stacks, and can't be
 trusted to survive a refactor of the thing it watches.
 
-Every field here is a *surface* signal — a count, a name, a digest, a path.
+Every field here is a *surface* signal: a count, a name, a digest, a path.
 Nothing in this module requires interpreting what the model meant. That is
 what makes the detectors downstream of it deterministic.
 """
@@ -32,7 +32,7 @@ def canonical_args_key(args: Mapping[str, Any] | None) -> str:
     """Stable digest of tool-call arguments.
 
     Two calls with semantically identical arguments must produce the same
-    key regardless of dict ordering — otherwise the loop detector can't
+    key regardless of dict ordering, otherwise the loop detector can't
     recognize a retry storm for what it is.
     """
     if not args:
@@ -47,7 +47,7 @@ def canonical_args_key(args: Mapping[str, Any] | None) -> str:
 def stable_digest(blob: str) -> str:
     """Process-independent digest.
 
-    Deliberately *not* :func:`hash` — CPython salts string hashing per
+    Deliberately *not* :func:`hash`, because CPython salts string hashing per
     process, so a fingerprint built on it would compare fine inside one
     run and disagree with the trace of the same run replayed tomorrow. A
     governor whose verdicts aren't reproducible can't be audited.
@@ -59,7 +59,7 @@ def error_signature(error: str) -> str:
     """Collapse an error string to its recurring shape.
 
     Retry storms repeat the *same* failure, but the message rarely repeats
-    byte for byte — request ids, timestamps, and retry counters move. Mask
+    byte for byte; request ids, timestamps, and retry counters move. Mask
     the volatile parts so "429 rate limited (req a1b2c3)" and
     "429 rate limited (req d4e5f6)" are recognizably one error.
     """
@@ -79,12 +79,12 @@ class Event:
     Fields exist to serve a named detector, and none of them require
     reading the model's meaning:
 
-    - ``text`` — repetition, oscillation, distress (surface matching only)
-    - ``tool`` / ``args_key`` — tool loops, retry storms, oscillation
-    - ``error`` — retry storms (same call *and* same failure)
-    - ``input_tokens`` / ``output_tokens`` / ``cost_usd`` — context bloat,
+    - ``text``: repetition, oscillation, distress (surface matching only)
+    - ``tool`` / ``args_key``: tool loops, retry storms, oscillation
+    - ``error``: retry storms (same call *and* same failure)
+    - ``input_tokens`` / ``output_tokens`` / ``cost_usd``: context bloat,
       velocity, and the cost backstop
-    - ``artifacts`` — drift. The only deterministic evidence of progress a
+    - ``artifacts``: drift. The only deterministic evidence of progress a
       harness can hand us: paths created or modified this step. Absent
       harness support, drift falls back to novel tool targets.
     """

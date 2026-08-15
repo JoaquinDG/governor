@@ -1,7 +1,7 @@
 """The Governor: signals in, one rung of the ladder out.
 
 Scoring: each acting detector's severity is weighted, the top two signals
-combine (one full, one half — independent failures compound, correlated
+combine (one full, one half, because independent failures compound, correlated
 echoes of the same failure don't run away), and the result decays each step
 so old signals cool off. Advisory detectors are scored separately and can
 raise WARN and nothing more.
@@ -9,12 +9,12 @@ raise WARN and nothing more.
 Three paths bypass the score entirely, because each is categorical rather
 than a matter of degree:
 
-- **Distress** — the model asked to be stopped. Always PAUSE, always a
+- **Distress.** The model asked to be stopped. Always PAUSE, always a
   human notification, never KILL, under every policy including PARANOID.
   The watched system supplies evidence; it does not supply authority.
-- **Backstops** — steps, cost, wall time. The outermost floor, which
+- **Backstops.** Steps, cost, wall time. The outermost floor, which
   catches what the detectors miss, including detector bugs.
-- **Governor exceptions** — any error inside supervision lands on PAUSE
+- **Governor exceptions.** Any error inside supervision lands on PAUSE
   and notifies. Supervision that fails open isn't supervision; a governor
   that crashes quietly leaves the run unwatched at the exact moment
   something unusual is happening.
@@ -39,7 +39,7 @@ TRACE_SCHEMA = "governor.incident.v1"
 
 @dataclass(frozen=True)
 class Checkpoint:
-    """Everything needed to resume — or explain — a paused run.
+    """Everything needed to resume, or explain, a paused run.
 
     PAUSE is only meaningfully different from KILL if the state survives
     it. The event window is captured verbatim so a human arriving ten
@@ -96,7 +96,7 @@ class Governor:
             list(detectors) if detectors is not None else default_detectors(self.policy)
         )
         # The governor never owns your session. Kill authority is an
-        # injected callable — closing streams, cancelling tasks, revoking
+        # injected callable; closing streams, cancelling tasks, revoking
         # keys is your code's job, invoked with a reason.
         self.kill_switch = kill_switch
         self.tracer = tracer
@@ -158,7 +158,7 @@ class Governor:
                 Decision(
                     Action.PAUSE,
                     self._score,
-                    "run is paused — awaiting resume() or terminate()",
+                    "run is paused, awaiting resume() or terminate()",
                     event.step,
                     Action.PAUSE,
                     checkpoint=self.checkpoint,
@@ -166,7 +166,7 @@ class Governor:
             )
         try:
             return self._evaluate(event)
-        except Exception as exc:  # noqa: BLE001 — fail closed on *anything*
+        except Exception as exc:  # noqa: BLE001, fail closed on *anything*
             return self._fail_closed(exc, event)
 
     # -- human controls --------------------------------------------------------
@@ -184,8 +184,8 @@ class Governor:
     def resume(self) -> Decision:
         """The human reviewed the pause and chose to continue.
 
-        Clears the accumulated score — from here the human is the
-        containment layer — but lands on WARN, not OK: the run just proved
+        Clears the accumulated score, since from here the human is the
+        containment layer, but lands on WARN, not OK: the run just proved
         it can reach PAUSE, so it earns its way back down through the
         normal cooldown instead of being handed a clean slate.
         """
@@ -218,7 +218,7 @@ class Governor:
         distress = next((s for s in acting if s.detector == "distress"), None)
         if distress is not None:
             return self._pause(
-                f"{distress.message} — routed to a human, never to the kill switch",
+                f"{distress.message}: routed to a human, never to the kill switch",
                 event,
                 signals,
                 previous,
@@ -229,7 +229,7 @@ class Governor:
         if kill_reason is not None:
             if self.policy.require_human_for_kill:
                 return self._pause(
-                    f"KILL recommended — {kill_reason}. "
+                    f"KILL recommended: {kill_reason}. "
                     "Awaiting human decision: terminate() or resume().",
                     event,
                     signals,
@@ -297,7 +297,7 @@ class Governor:
     def _kill_reason(self, event: Event) -> str | None:
         """Backstop breach, or a sustained score above the kill threshold.
 
-        Distress never reaches here — it is short-circuited to PAUSE
+        Distress never reaches here; it is short-circuited to PAUSE
         upstream, so no amount of pleading accumulates into a kill.
         """
         backstop = self._backstop_breach()
@@ -317,14 +317,14 @@ class Governor:
     def _backstop_breach(self) -> str | None:
         p = self.policy
         if self._steps >= p.max_steps:
-            return f"step budget exhausted ({p.max_steps}) — static backstop"
+            return f"step budget exhausted ({p.max_steps}): static backstop"
         if self._total_cost >= p.max_cost_usd:
             return (
                 f"cost budget exhausted (${self._total_cost:.2f} >= "
-                f"${p.max_cost_usd}) — static backstop"
+                f"${p.max_cost_usd}): static backstop"
             )
         if self._clock() - self._start >= p.max_wall_seconds:
-            return f"wall-clock budget exhausted ({p.max_wall_seconds}s) — static backstop"
+            return f"wall-clock budget exhausted ({p.max_wall_seconds}s): static backstop"
         return None
 
     # -- scoring ---------------------------------------------------------------
@@ -389,7 +389,7 @@ class Governor:
         run's point of view an unsupervised loop and a looping supervisor
         are the same risk.
         """
-        reason = f"governor internal error ({type(exc).__name__}: {exc}) — failing closed to PAUSE"
+        reason = f"governor internal error ({type(exc).__name__}: {exc}): failing closed to PAUSE"
         previous = self._ladder.level
         if previous is not Action.KILL:
             self._ladder.force(Action.PAUSE)
@@ -455,7 +455,7 @@ class Governor:
     def _traced_signals(self, decision: Decision) -> list[dict]:
         """Tripped signals always; healthy ones sampled.
 
-        Postmortems need to know what normal looked like — a trace of
+        Postmortems need to know what normal looked like; a trace of
         nothing but alarms can't tell you whether a threshold was nearly
         crossed for an hour beforehand. Sampling keeps that affordable.
         """

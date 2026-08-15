@@ -3,7 +3,7 @@
 Two claims get checked here. First, that `Supervised` really is duck-typed:
 it must work against an object it has never heard of and degrade politely
 when that object's result looks unfamiliar. Second, that an incident is
-reconstructable from the trace file alone — the renderer is handed nothing
+reconstructable from the trace file alone; the renderer is handed nothing
 but a path.
 """
 
@@ -60,7 +60,7 @@ class LoopingBroker:
 
 
 class PlainBroker:
-    """No `attempts` — just text on the result, like most simpler clients."""
+    """No `attempts`: just text on the result, like most simpler clients."""
 
     def run(self, task):
         return FakeResult(final_text=f"answer for {task}")
@@ -78,7 +78,7 @@ class TestExtractor(unittest.TestCase):
 
     def test_never_raises_on_an_unfamiliar_result(self):
         # A supervisor that dies on an unexpected shape has failed at its
-        # one job — the wrapped system is allowed to change.
+        # one job; the wrapped system is allowed to change.
         outcomes = extract_outcomes(object())
         self.assertEqual(len(outcomes), 1)
 

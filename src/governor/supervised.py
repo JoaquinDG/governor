@@ -1,11 +1,11 @@
 """Wrap, don't fork.
 
 `Supervised` puts a governor around something that already exists. It
-duck-types deliberately: anything exposing `run(task)` qualifies —
+duck-types deliberately: anything exposing `run(task)` qualifies.
 Switchboard's `Broker` is the case this was written against, but nothing
 here imports it, and nothing here knows what a `Task` is.
 
-The alternative — forking the runner to thread supervision through it — is
+The alternative, forking the runner to thread supervision through it, is
 how safety layers rot. The wrapper can be added to a system on Friday and
 removed on Monday, which is the only version of a safety layer teams
 actually adopt.
@@ -61,7 +61,7 @@ def extract_outcomes(result: Any) -> list[StepOutcome]:
 class Supervised:
     """A governor wrapped around any object with a `run(task)` method.
 
-    `stop_at` is the rung this wrapper treats as fatal for the caller —
+    `stop_at` is the rung this wrapper treats as fatal for the caller:
     PAUSE by default. An unattended pipeline that would rather abandon a
     task than pay for a degraded one can set it to THROTTLE: the ladder
     still climbs the same way, but the wrapper hands control back sooner.
@@ -118,7 +118,7 @@ class Supervised:
                 Decision(
                     Action.PAUSE,
                     gov.score,
-                    "run is paused — awaiting resume() or terminate()",
+                    "run is paused, awaiting resume() or terminate()",
                     self._step,
                     Action.PAUSE,
                     checkpoint=gov.checkpoint,

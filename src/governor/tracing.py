@@ -2,13 +2,13 @@
 
 A kill you can't explain afterward is just an outage. The JSONL incident
 log records the policy in force, every decision (including the OKs), the
-checkpoint captured at each pause, and every human notification — so a
+checkpoint captured at each pause, and every human notification, so a
 postmortem can replay exactly when the score crossed which threshold and
 why, without the process that produced it still being alive.
 
 Schema (one JSON object per line, `schema: "governor.incident.v1"`), and
-the shape is deliberately close to Switchboard's and Quorum's traces —
-same idea, same discipline: the file is the record, the renderer is
+the shape is deliberately close to Switchboard's and Quorum's traces.
+Same idea, same discipline: the file is the record, the renderer is
 disposable.
 
 | `type`          | when | key fields |
@@ -19,7 +19,7 @@ disposable.
 | `notification`  | every human-facing event | `action`, `reason`, `signals[]` |
 
 Each entry in `signals[]` is `{detector, verdict, value, threshold,
-severity, message, advisory}` — the tuple that lets someone re-derive the
+severity, message, advisory}`, the tuple that lets someone re-derive the
 verdict, or re-tune the threshold, from the file alone. Healthy signals are
 sampled in at `GovernorPolicy.trace_healthy_every` so the record shows what
 normal looked like, not only the alarms.

@@ -1,7 +1,7 @@
 """Detector unit tests: crafted event sequences, one expectation each.
 
 Every detector is a pure function over an event stream, which is what makes
-this file possible — each case builds the exact history that should (or
+this file possible; each case builds the exact history that should (or
 should not) trip one detector, with no governor, no policy, and no state.
 If a detector ever needs more setup than this, it has grown past the
 complexity budget the README commits to.
@@ -170,7 +170,7 @@ class TestContextBloat(unittest.TestCase):
         self.assertFalse(self.d.observe(hist).tripped)
 
     def test_growth_with_visible_progress_is_expensive_not_stuck(self):
-        # Growth alone isn't the failure — growth with nothing to show for
+        # Growth alone isn't the failure; growth with nothing to show for
         # it is. When the harness proves new work happened, we say so.
         hist = [
             Event(

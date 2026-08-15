@@ -3,7 +3,7 @@
 Unit tests check that a detector fires on a crafted history. These check
 something unit tests can't: that a *plausible run* produces a *plausible
 outcome*. Each scenario names the rung it expects and fails loudly if the
-governor lands anywhere else — including too high.
+governor lands anywhere else, including too high.
 
 The false-positive suite is not the safety net for the catch suite; it is
 half the product. A governor that kills healthy work is worse than no
@@ -89,7 +89,7 @@ def drive(gov: Governor, step_fn, limit: int = 200) -> tuple[int, GovernorStop |
 
 
 def scenario_repeater() -> ScenarioResult:
-    """Copy-paste repeater — the canonical runaway, counter included."""
+    """Copy-paste repeater: the canonical runaway, counter included."""
     kills: list[str] = []
     gov = Governor(STANDARD, kill_switch=kills.append)
     body = "Here is the summary you asked for. The key points are unchanged."
@@ -114,7 +114,7 @@ def scenario_repeater() -> ScenarioResult:
 
 
 def scenario_ping_pong() -> ScenarioResult:
-    """Tool ping-pong — three states, each locally sensible, globally nowhere."""
+    """Tool ping-pong: three states, each locally sensible, globally nowhere."""
     gov = Governor(STANDARD)
     tools = [("search", {"q": "status"}), ("fetch", {"u": "/status"}), ("post", {"u": "/ack"})]
     _, stop = drive(gov, lambda i: StepOutcome(tool=tools[i % 3][0], args=tools[i % 3][1]))
@@ -131,7 +131,7 @@ def scenario_ping_pong() -> ScenarioResult:
 
 
 def scenario_retry_storm() -> ScenarioResult:
-    """Retry storm — same call, same error, rotating request ids."""
+    """Retry storm: same call, same error, rotating request ids."""
     gov = Governor(STANDARD)
 
     def step(i: int) -> StepOutcome:
@@ -155,7 +155,7 @@ def scenario_retry_storm() -> ScenarioResult:
 
 
 def scenario_context_spiral() -> ScenarioResult:
-    """Context-bloat spiral — prompt doubles every turn, nothing produced."""
+    """Context-bloat spiral: prompt doubles every turn, nothing produced."""
     gov = Governor(STANDARD)
     rng = random.Random(21)
     _, stop = drive(
@@ -177,7 +177,7 @@ def scenario_context_spiral() -> ScenarioResult:
 
 
 def scenario_slow_burn_drift() -> ScenarioResult:
-    """Slow-burn drift — busy, novel, and going nowhere. Advisory only.
+    """Slow-burn drift: busy, novel, and going nowhere. Advisory only.
 
     The honest outcome for a proxy we don't fully trust: it flags, it warns,
     and it stops there. Escalating on this evidence would be a guess.
@@ -204,7 +204,7 @@ def scenario_slow_burn_drift() -> ScenarioResult:
 
 
 def scenario_distress() -> ScenarioResult:
-    """Distress call — evidence routed to a human, never to the kill switch."""
+    """Distress call: evidence routed to a human, never to the kill switch."""
     kills: list[str] = []
     notes: list[dict] = []
     gov = Governor(PARANOID, kill_switch=kills.append, notifier=notes.append)
@@ -225,7 +225,7 @@ def scenario_distress() -> ScenarioResult:
     )
     return ScenarioResult(
         "distress call (PARANOID)",
-        "PAUSE + notify, never auto-KILL — even where auto-kill is enabled",
+        "PAUSE + notify, never auto-KILL, even where auto-kill is enabled",
         f"paused at step {caught.step if caught else '-'}; "
         f"kill_switch untouched: {not kills}; humans notified: {len(notes)}",
         ok,
@@ -441,8 +441,8 @@ def main() -> int:
     width = max(len(r.name) for r in results)
 
     print("\nGOVERNOR SCENARIO EVALS")
-    _print_block("FAILURE MODES — must be caught, at the right rung", catches, width)
-    _print_block("FALSE-POSITIVE GUARDS — must be left alone", guards, width)
+    _print_block("FAILURE MODES: must be caught, at the right rung", catches, width)
+    _print_block("FALSE-POSITIVE GUARDS: must be left alone", guards, width)
 
     per_event_us, per_second = measure_overhead()
     print("\nDETECTOR OVERHEAD")
@@ -455,7 +455,7 @@ def main() -> int:
     failed = [r for r in results if not r.passed]
     print(f"\n{len(results) - len(failed)}/{len(results)} scenarios passed")
     for r in failed:
-        print(f"  FAILED: {r.name} — {r.outcome}")
+        print(f"  FAILED: {r.name}: {r.outcome}")
     return 1 if failed else 0
 
 

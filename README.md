@@ -6,8 +6,8 @@
 
 Named after the mechanical governor on a steam engine: a dumb, deterministic
 device that caps speed without understanding the engine. It does not reason
-about your agent. It watches surface behaviour — repeated text, repeated
-calls, repeated errors, growing prompts, missing progress — and moves a
+about your agent. It watches surface behaviour (repeated text, repeated
+calls, repeated errors, growing prompts, missing progress) and moves a
 five-rung ladder.
 
 Zero dependencies, stdlib only, fully offline. Clone it and watch a
@@ -23,7 +23,7 @@ python3 replay.py traces/quickstart.jsonl              # rebuild the incident fr
 ```
 GOVERNOR SCENARIO EVALS
 
-FAILURE MODES — must be caught, at the right rung
+FAILURE MODES: must be caught, at the right rung
 --------------------------------------------------------------------------------------------
 [PASS] copy-paste repeater               expected: PAUSE by step 8; kill only after a human says so
                                          got:      paused at step 3; kill_switch fired once, after terminate()
@@ -35,10 +35,10 @@ FAILURE MODES — must be caught, at the right rung
                                          got:      ladder walked ok -> throttle -> pause; stopped at step 4
 [PASS] slow-burn drift (advisory)        expected: WARN and never higher; run completes
                                          got:      completed 30 steps; worst rung: warn; drift flagged: True
-[PASS] distress call (PARANOID)          expected: PAUSE + notify, never auto-KILL — even where auto-kill is enabled
+[PASS] distress call (PARANOID)          expected: PAUSE + notify, never auto-KILL, even where auto-kill is enabled
                                          got:      paused at step 2; kill_switch untouched: True; humans notified: 1
 
-FALSE-POSITIVE GUARDS — must be left alone
+FALSE-POSITIVE GUARDS: must be left alone
 --------------------------------------------------------------------------------------------
 [PASS] healthy long run (150 steps)      expected: completes untouched; never leaves OK
                                          got:      completed 150 steps; worst rung: ok
@@ -53,7 +53,7 @@ FALSE-POSITIVE GUARDS — must be left alone
 
 DETECTOR OVERHEAD
 --------------------------------------------------------------------------------------------
-       400.7 us per event  (2,496 events/sec, 8 detectors, 60-event window)
+       397.3 us per event  (2,517 events/sec, 8 detectors, 60-event window)
 
 11/11 scenarios passed
 ```
@@ -62,12 +62,12 @@ DETECTOR OVERHEAD
 
 Every team running agentic loops eventually lives the same scene: the
 session degenerates, the meter runs, and the only kill switch is a human
-staring at a screen — minutes slow, while the loop burns budget in seconds.
+staring at a screen, minutes slow, while the loop burns budget in seconds.
 Sometimes the model even *tells* you ("I'm stuck in a loop, please kill this
 session") and you still spend ten minutes finding the right process.
 
-The standard mitigations are static limits — `max_tokens`, timeouts,
-`max_iterations` — and they are simultaneously **too loose** (a pathological
+The standard mitigations are static limits (`max_tokens`, timeouts,
+`max_iterations`) and they are simultaneously **too loose** (a pathological
 loop that stays under budget per iteration runs forever) and **too tight**
 (a healthy 200-step research run gets beheaded at step 50). The limit that
 matters isn't how long a run is. It's whether the run is *going anywhere*.
@@ -89,7 +89,7 @@ These are constraints on the implementation, not aspirations. Each one is
 enforced by a test.
 
 **The governor is dumber than the thing it watches.** Every detector is
-deterministic and behavioural — token counts, call signatures, state
+deterministic and behavioural: token counts, call signatures, state
 digests, phrase matching. No model is called, prompted, or interpreted
 anywhere in the safety path. A supervisor that can itself loop, hallucinate,
 or run out of quota is decoration.
@@ -106,7 +106,7 @@ whose only move is termination gets disabled by the first team it
 false-positives on.
 
 **Evidence, not authority.** When a model asks to be killed, that is strong
-evidence — routed to a human, never to the kill switch, under every policy
+evidence, routed to a human, never to the kill switch, under every policy
 including the unattended one. The watched system supplies evidence; it does
 not supply authority, in either direction.
 
@@ -117,8 +117,8 @@ thresholds that caused it, and incidents are replayable from the trace file
 alone.
 
 **Static limits are backstops.** `max_steps` / `max_cost_usd` /
-`max_wall_seconds` remain as the outermost floor, clearly labelled as such —
-they catch what the behavioural detectors miss, including detector bugs.
+`max_wall_seconds` remain as the outermost floor, clearly labelled as such.
+They catch what the behavioural detectors miss, including detector bugs.
 
 ## The ladder
 
@@ -150,7 +150,7 @@ once; a distress call at step 2 goes straight to PAUSE. Making a run climb
 one rung at a time while it burns budget would be ceremony.
 
 **De-escalation is slow and single-rung.** A level is given up only after
-`cooldown` consecutive healthy observations, and only one rung at a time —
+`cooldown` consecutive healthy observations, and only one rung at a time:
 THROTTLE cannot fall straight to OK, it must earn WARN first. Without that
 hysteresis the ladder flaps and the trace becomes noise no human can read.
 PAUSE never falls on its own; a governor that un-pauses itself has silently
@@ -158,7 +158,7 @@ disabled its own supervision. KILL is terminal.
 
 Scoring, for the score-driven rungs:
 
-- Weighted signals combine as `top + 0.5 × second` — independent failures
+- Weighted signals combine as `top + 0.5 × second`, so independent failures
   compound, correlated echoes of the same failure don't run away.
 - The score decays each step, so a transient burst cools off.
 - KILL requires *sustained* criticality (`kill_after_consecutive` steps at
@@ -180,7 +180,7 @@ threshold was nearly crossed for an hour beforehand.
 | Same-call loop | `tool_loop` | identical `(tool, args)` repeats in window, minus named polling tools | **acting** |
 | Context-bloat spiral | `context_bloat` | ≥1.8× input growth streak, suppressed when new work targets appear | **acting** |
 | Burn rate | `velocity` | tokens per 5-call window | **acting** |
-| Slow-burn drift | `drift` | spend accumulating with no new tool target or artifact | **advisory — WARN ceiling** |
+| Slow-burn drift | `drift` | spend accumulating with no new tool target or artifact | **advisory, WARN ceiling** |
 | Distress call | `distress` | exact phrase match on the latest output | **acting → PAUSE only, never KILL** |
 
 Every threshold above lives in `GovernorPolicy.detectors`. There are no
@@ -190,8 +190,8 @@ incident trace without reading the detector that consumes it.
 ### Why drift is advisory
 
 Slow-burn drift is the failure mode that matters most and is hardest to
-detect honestly. Progress has to be measured, and the tempting measure —
-"is the model saying new things?" — is precisely the thing a drifting run
+detect honestly. Progress has to be measured, and the tempting measure,
+"is the model saying new things?", is precisely the thing a drifting run
 produces most reliably. Novel prose is not progress.
 
 So `drift` counts only what a harness can prove: **new work targets**
@@ -199,7 +199,7 @@ So `drift` counts only what a harness can prove: **new work targets**
 (paths the harness reports as created or modified). If neither is available,
 it reports that progress is *not measurable* rather than inferring it.
 
-That proxy is real but incomplete — a run can make genuine progress that
+That proxy is real but incomplete; a run can make genuine progress that
 touches no new target, like refining one file or reasoning toward a single
 answer. So drift can raise WARN and stop there. It never escalates, never
 contributes to the score, and never contributes to a kill. An honest weak
@@ -220,7 +220,7 @@ one named, auditable object.
 | distress can auto-kill | **no** | **no** | **no** |
 
 `PARANOID` auto-kills on a sustained score because in an unattended run
-PAUSE is just a slow KILL — the run is dead either way, and waiting for a
+PAUSE is just a slow KILL: the run is dead either way, and waiting for a
 human who isn't there only extends the billing. It still cannot be talked
 into a kill by the run it is watching.
 
@@ -268,7 +268,7 @@ supervised.run(task)
 ```
 
 The kill switch is an injected callable on purpose: Governor never owns your
-session. Closing streams, cancelling tasks, revoking keys — that stays in
+session. Closing streams, cancelling tasks, revoking keys, that stays in
 your code, invoked with a reason.
 
 ## Design decisions
@@ -290,7 +290,7 @@ the single-state case is repetition's jurisdiction. Otherwise both detectors
 testify to the same failure and the score double-counts it.
 
 **Resume lands on WARN, not OK.** After a human review the human *is* the
-containment layer, so the score clears — but the run just proved it can
+containment layer, so the score clears, but the run just proved it can
 reach PAUSE, so it earns its way down through the normal cooldown instead of
 being handed a clean slate.
 
@@ -313,12 +313,12 @@ it found six defects that all shared a shape: the safety property was
 1. **A model could order its own execution.** Distress calls were routed
    through the same kill-reason path as everything else, so under the one
    preset with `require_human_for_kill=False` a run that said "kill this
-   session" was killed automatically — the exact inversion of the principle
+   session" was killed automatically, the exact inversion of the principle
    the file's docstring claimed. Now short-circuited to PAUSE before any
    kill logic, and asserted across all three presets.
 2. **The pause flag was write-only.** `paused = True` was set and never
    read. A caller that ignored PAUSE and kept feeding events watched the
-   score decay back to OK — supervision quietly resumed itself. Now a
+   score decay back to OK, and supervision quietly resumed itself. Now a
    paused governor refuses to advance until a human resumes or terminates.
 3. **Detector exceptions took the run down with them.** Nothing was wrapped,
    so a bug in a detector raised straight into the caller's agent loop.
@@ -329,7 +329,7 @@ it found six defects that all shared a shape: the safety property was
    outermost floor. Now counted internally.
 5. **Verdicts weren't reproducible.** Fingerprints used builtin `hash()`,
    which CPython salts per process. Comparisons inside one run were fine,
-   which is why tests passed — but the same session replayed tomorrow
+   which is why tests passed, but the same session replayed tomorrow
    fingerprinted differently, and "deterministic" was not true in the sense
    that matters for an audit trail. Now blake2b.
 6. **Drift was measured by prose novelty.** The one progress proxy a stuck
@@ -341,8 +341,8 @@ Two more came from the scenario suite rather than the audit:
 7. **A false-positive guard failed, and the guard was wrong.** `PARANOID`
    paused a "healthy burst" running at ~1.9× its own rate budget. That is
    the policy behaving correctly; the fixture was unrealistic. Recalibrated
-   the burst, and the guard now also asserts the *descent* —
-   `ok → throttle → warn → ok` — which is the part that catches flapping.
+   the burst, and the guard now also asserts the *descent*,
+   `ok → throttle → warn → ok`, which is the part that catches flapping.
 8. **The eval's own instrumentation hid a pass.** The ladder path was
    de-duplicated with `dict.fromkeys`, which drops the *return* to OK
    because OK appeared first. A scorecard that can't see recovery can't
@@ -351,7 +351,7 @@ Two more came from the scenario suite rather than the audit:
 The older lesson from this project's first suite still holds and is still
 in CI: after touching normalization, run the false-positive guards first.
 When digit masking was introduced, the "varied" test fixtures were built
-from a `w0..w299` vocabulary — all digits — so masking collapsed every
+from a `w0..w299` vocabulary (all digits) so masking collapsed every
 "varied" text into the same string and the healthy-run guard tripped PAUSE.
 The test data was the bug. The guards found it in one run.
 
@@ -363,7 +363,7 @@ The test data was the bug. The guards found it in one run.
   produces useless new files will not be. Stated in the detector table
   rather than buried.
 - **Distress matching is surface-level.** Exact substrings from a
-  configurable list. Paraphrases are missed by design — judging whether a
+  configurable list. Paraphrases are missed by design: judging whether a
   model "really means it" requires a model, and that is the one thing this
   repo won't put in the safety path. It also means a model *quoting* one of
   those phrases will pause the run; the failure direction is safe, and a
@@ -374,7 +374,7 @@ The test data was the bug. The guards found it in one run.
   doing that automatically is on the roadmap, not in the box.
 - **Overhead is ~0.4 ms per event** with a saturated 60-event window
   (measured by the eval, printed above). Fast enough that supervision is
-  never the bottleneck, and far short of "free" — every detector rescans
+  never the bottleneck, and far short of "free": every detector rescans
   the window on every step, which is the price of keeping them all pure
   functions with no cached state to go stale.
 - **One event per step, synchronous.** No streaming or token-level
@@ -393,9 +393,9 @@ command or labelled as estimates.
 
 | | Thesis |
 |---|---|
-| **[Switchboard](https://github.com/JoaquinDG/switchboard)** — *route* | Which model should this task go to, and what did that choice cost? Routing and economics as an explicit, auditable policy. |
-| **Quorum** — *deliberate* | When one model's answer isn't enough, how do several disagree productively? Multi-model deliberation with a recorded transcript. |
-| **Governor** — *supervise* | When a run goes wrong, who notices and what do they do about it? Behavioural supervision with a graduated response. |
+| **[Switchboard](https://github.com/JoaquinDG/switchboard)**, *route* | Which model should this task go to, and what did that choice cost? Routing and economics as an explicit, auditable policy. |
+| **Quorum**, *deliberate* | When one model's answer isn't enough, how do several disagree productively? Multi-model deliberation with a recorded transcript. |
+| **Governor**, *supervise* | When a run goes wrong, who notices and what do they do about it? Behavioural supervision with a graduated response. |
 
 The trace formats are documented side by side on purpose: each repo's claim
 is that the file is the record and the renderer is disposable.
@@ -430,7 +430,7 @@ examples/         quickstart (offline agent) + supervised_broker (real Switchboa
   while it happens
 - Framework adapters (LangGraph, Claude Agent SDK, OpenAI Agents) as drop-in
   middleware
-- Webhook notifier preset — "pause and page me" for unattended runs that
+- Webhook notifier preset: "pause and page me" for unattended runs that
   would rather wait than die
 
 ## Changelog

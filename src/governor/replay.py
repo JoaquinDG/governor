@@ -1,7 +1,7 @@
 """Reconstruct an incident from its trace file, and nothing else.
 
 The claim the trace format makes is that an incident is replayable from
-the file alone — no live process, no source checkout of the run, no
+the file alone: no live process, no source checkout of the run, no
 memory of what the thresholds were that day. This module is how that claim
 gets checked: it reads only the JSONL and prints a timeline a human can
 argue with.
@@ -44,7 +44,7 @@ def render(path: str | Path, show_healthy: bool = False) -> int:
     checkpoints = [r for r in records if r.get("type") == "checkpoint"]
     notes = [r for r in records if r.get("type") == "notification"]
 
-    print(f"\nGOVERNOR INCIDENT REPLAY — {path}")
+    print(f"\nGOVERNOR INCIDENT REPLAY: {path}")
     print(_BAR)
     if start:
         p = start.get("policy", {})
@@ -62,7 +62,7 @@ def render(path: str | Path, show_healthy: bool = False) -> int:
         )
         print(f"detectors {', '.join(start.get('detectors', []))}")
     else:
-        print("(no session_start record — policy thresholds unknown for this replay)")
+        print("(no session_start record; policy thresholds unknown for this replay)")
     print(_BAR)
 
     for rec in decisions:

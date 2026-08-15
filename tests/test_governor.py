@@ -1,8 +1,8 @@
 """Governor tests: scoring, ladder integration, human authority, failure.
 
 These cover the properties the README makes promises about. Where a test
-looks paranoid — "distress never kills, under any policy" repeated across
-presets — that is deliberate: those are the claims someone would adopt this
+looks paranoid, with "distress never kills, under any policy" repeated across
+presets, that is deliberate: those are the claims someone would adopt this
 on, so they get asserted rather than argued.
 """
 

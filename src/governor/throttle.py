@@ -3,10 +3,10 @@
 The rung is only worth having if something happens when you reach it.
 Two levers, both harness-agnostic and both configured in the policy:
 
-- **delay** — insert a pause before the next step. A loop spinning at
+- **delay.** Insert a pause before the next step. A loop spinning at
   machine speed is the whole problem; slowing it converts "burned $40
   before anyone noticed" into "burned $4 and someone noticed".
-- **token budget reduction** — hand the caller a smaller ceiling for the
+- **token budget reduction.** Hand the caller a smaller ceiling for the
   next step. A run that can't spend as much can't spiral as fast.
 
 Neither lever cancels the run, and neither requires the governor to know

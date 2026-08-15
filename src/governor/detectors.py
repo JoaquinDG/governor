@@ -2,12 +2,12 @@
 
 Every detector here is a pure function of the event stream. No embeddings,
 no model calls, no network, no clock. The governor must be *less* complex
-than the system it watches — a safety layer that can itself loop,
+than the system it watches; a safety layer that can itself loop,
 hallucinate, or run out of quota is decoration, not protection. It is also
 why every detector below can be exhausted by a handful of crafted event
 sequences in `tests/`.
 
-Each detector maps the run's history to exactly one Signal per step —
+Each detector maps the run's history to exactly one Signal per step,
 including when everything is fine. A detector that only speaks up when
 it trips leaves a postmortem with no record of what normal looked like, so
 `verdict="ok"` signals are emitted too and sampled into the trace.
@@ -81,7 +81,7 @@ def _shingles(text: str, n: int) -> frozenset[str]:
     """Word-shingle fingerprint for near-duplicate detection.
 
     Shingles rather than a whole-text hash because runaway loops are rarely
-    byte-identical — a counter or a timestamp moves — while remaining the
+    byte-identical (a counter or a timestamp moves) while remaining the
     same output. Digests are `stable_digest`, not `hash()`, so the same
     session fingerprints identically in tomorrow's replay.
     """
@@ -117,8 +117,8 @@ def progress_evidence(history: Sequence[Event], window: int) -> tuple[int, bool]
 
     Returns `(units, measurable)`.
 
-    A "unit" is a *new* work target — a (tool, args) pair the run has never
-    touched before — or a *new* artifact path the harness reported as
+    A "unit" is a *new* work target: a (tool, args) pair the run has never
+    touched before, or a *new* artifact path the harness reported as
     created or modified. Both are surface facts. Neither requires reading a
     word the model wrote, which is the whole point: novel prose is the
     easiest thing for a stuck run to produce, so it is worthless as a
@@ -190,7 +190,7 @@ class RepetitionDetector:
 class ToolLoopDetector:
     """The same tool called with the same arguments, over and over.
 
-    A sane retry changes *something* — args, tool, approach — so identical
+    A sane retry changes *something* (args, tool, approach), so identical
     calls are pathology, not persistence. Tools that legitimately repeat
     (polling a job, tailing a log) are named in
     `GovernorPolicy.polling_tools` rather than guessed at: a suppression a
@@ -230,9 +230,9 @@ class RetryStormDetector:
     """The same call failing the same way, retried anyway.
 
     Distinct from `tool_loop`: here the run has *evidence* the call doesn't
-    work and repeats it unchanged. That is unambiguous — no legitimate
+    work and repeats it unchanged. That is unambiguous; no legitimate
     workload retries an identical call against an identical error more than
-    a couple of times — so it scores higher and needs no suppression list.
+    a couple of times, so it scores higher and needs no suppression list.
 
     Applies to failing model calls as well as failing tool calls: a
     provider error retried verbatim is the same pathology wearing a
@@ -270,7 +270,7 @@ class OscillationDetector:
     """Periodic state cycles: A B A B, or A B C A B C.
 
     The ping-pong failure: two or three states that each look locally
-    reasonable but globally go nowhere. Exact-digest based — fuzzy matching
+    reasonable but globally go nowhere. Exact-digest based; fuzzy matching
     is repetition's job; cycle detection needs precision to keep false
     positives off legitimately periodic work.
     """
@@ -288,7 +288,7 @@ class OscillationDetector:
                 continue
             pattern = seq[-period:]
             # A constant tail matches every period mathematically, but a
-            # one-state "cycle" is repetition's case, not oscillation's —
+            # one-state "cycle" is repetition's case, not oscillation's,
             # require the pattern to actually alternate between states.
             if len(set(pattern)) < 2:
                 continue
@@ -316,8 +316,8 @@ class ContextBloatDetector:
 
     The quiet budget-killer: each turn resends the whole transcript plus
     more, so cost grows quadratically while progress stays flat. Growth
-    alone is not the failure — a run that doubles its context and produces
-    new artifacts is expensive, not stuck — so a growth streak is
+    alone is not the failure; a run that doubles its context and produces
+    new artifacts is expensive, not stuck, so a growth streak is
     suppressed when `progress_evidence` shows forward motion in the same
     window. When progress isn't measurable, growth stands on its own.
     """
@@ -347,7 +347,7 @@ class ContextBloatDetector:
                     streak,
                     need,
                     message=f"prompt grew {streak}x consecutively but {units} "
-                    f"new work target(s) appeared — expensive, not stuck",
+                    f"new work target(s) appeared: expensive, not stuck",
                 )
             return Signal(
                 self.name,
@@ -397,15 +397,15 @@ class DriftDetector:
     """Spend accumulating while no new work target appears. **Advisory.**
 
     The slow-burn failure: the run stays busy, stays novel, and gets
-    nowhere. Progress is counted only from things a harness can prove — new
-    (tool, args) targets and new artifact paths — never from the model's
+    nowhere. Progress is counted only from things a harness can prove: new
+    (tool, args) targets and new artifact paths, never from the model's
     prose, which is exactly what a drifting run keeps producing.
 
     This detector is advisory: it can raise WARN and appears in the trace,
     but it can never escalate to THROTTLE or above and never contributes to
-    a kill. The proxy is real but incomplete — a run can make genuine
+    a kill. The proxy is real but incomplete; a run can make genuine
     progress that touches no new target (refining one file, reasoning
-    toward a single answer) — and an honest weak detector is worth more
+    toward a single answer), and an honest weak detector is worth more
     than a clever one that has to guess what the model meant.
     """
 
@@ -426,7 +426,7 @@ class DriftDetector:
                 0,
                 need,
                 advisory=True,
-                message="no tool targets or artifacts reported — progress not measurable",
+                message="no tool targets or artifacts reported; progress not measurable",
             )
         spent = sum(e.total_tokens for e in list(history)[-window:])
         if spent < self.t.drift_min_tokens:
@@ -478,7 +478,7 @@ class DistressDetector:
 
     This happens in practice: a model deep in a loop will sometimes say so
     ("I'm stuck in a loop, please kill this session"). That statement is
-    strong *evidence* — routed to a human, never to the kill switch. The
+    strong *evidence*, routed to a human, never to the kill switch. The
     watched system does not get to order its own execution, in either
     direction.
 
@@ -486,7 +486,7 @@ class DistressDetector:
     Semantic interpretation is deliberately out of scope: judging whether a
     model "really means it" requires a model, and a model in the safety
     path is the one thing this repo will not do. The cost of that choice is
-    stated plainly in the README — paraphrases are missed.
+    stated plainly in the README: paraphrases are missed.
     """
 
     phrases: Sequence[str] = DISTRESS_PHRASES

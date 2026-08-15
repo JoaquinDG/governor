@@ -3,11 +3,11 @@
 Two integration styles, because retrofitting and greenfield want different
 shapes:
 
-1. `run_guarded` — hand the governor your whole step loop. It records an
+1. `run_guarded`: hand the governor your whole step loop. It records an
    Event per step, applies THROTTLE for you, and raises `GovernorPaused` /
    `GovernorHalt` when the ladder says so. Best for new code.
 
-2. Manual reporting — call `governor.observe(Event(...))` yourself next to
+2. Manual reporting: call `governor.observe(Event(...))` yourself next to
    your existing provider and tool calls, then branch on
    `decision.action`. Best for retrofitting into an existing framework;
    you apply `decision.throttle` yourself, however "slow down" is spelled
@@ -57,7 +57,7 @@ class StepOutcome:
     `kind` is inferred: setting `tool` makes it a tool call, otherwise a
     model call. `args` are canonicalized internally so identical calls with
     different dict ordering still match. `error` and `artifacts` are
-    optional but carry real weight — `error` is what separates a retry
+    optional but carry real weight; `error` is what separates a retry
     storm from a busy tool, and `artifacts` is the only proof of progress
     the drift detector will accept.
     """
@@ -96,7 +96,7 @@ def run_guarded(
     """Run `step_fn(step) -> StepOutcome | None` under supervision.
 
     Return None from step_fn to finish normally; the step count comes back.
-    Raises GovernorPaused on PAUSE and GovernorHalt on KILL — both carry
+    Raises GovernorPaused on PAUSE and GovernorHalt on KILL; both carry
     the decision, so the caller can read the signals that caused it.
 
     THROTTLE is applied here (delay + reduced token budget) unless

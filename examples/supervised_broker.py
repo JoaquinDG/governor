@@ -5,8 +5,8 @@
 This is the "wrap, don't fork" claim under test. `Supervised` never imports
 Switchboard; it duck-types `run(task)` and reads whatever the result
 carries. If the sibling repo is checked out next to this one, the demo runs
-against the *real* `Broker` with its offline `MockProvider` — real routing,
-real token accounting, no network — and falls back to a local stand-in of
+against the *real* `Broker` with its offline `MockProvider` (real routing,
+real token accounting, no network), and falls back to a local stand-in of
 the same shape otherwise.
 
 The bug being simulated is a common one and entirely un-dramatic: the agent
@@ -14,7 +14,7 @@ re-sends its whole transcript every iteration, so the prompt doubles each
 time. Cost grows quadratically, output stays fine, and no per-call limit is
 ever exceeded. Static `max_tokens` never sees it. The context-bloat
 detector does, and the wrapper is configured to hand control back at
-THROTTLE — one rung before anything is suspended, three before anything
+THROTTLE, one rung before anything is suspended, three before anything
 dies.
 """
 
@@ -60,7 +60,7 @@ class LocalBroker:
 
     Same token accounting as Switchboard's MockProvider (`len(prompt) // 4`)
     so the demo behaves identically whether or not the sibling repo is
-    present — the point being that `Supervised` cannot tell the difference
+    present. The point is that `Supervised` cannot tell the difference
     either.
     """
 
@@ -109,7 +109,7 @@ SEED = (
     "Draft the migration plan for the reporting service. Prior context follows. " * 12
 )
 
-# Distinct per iteration so the *output* stays novel — the spiral is in the
+# Distinct per iteration so the *output* stays novel; the spiral is in the
 # input, and a demo that also tripped the repetition detector would prove
 # nothing about context bloat.
 NOTES = [
@@ -132,7 +132,7 @@ def main() -> int:
     gov = Governor(policy, session_id="supervised-broker")
     supervised = Supervised(broker, gov, stop_at=Action.THROTTLE)
 
-    print(f"\nSUPERVISED BROKER — {label}\n")
+    print(f"\nSUPERVISED BROKER: {label}\n")
     print("  the agent re-sends its entire transcript every iteration\n")
 
     transcript = SEED
@@ -154,7 +154,7 @@ def main() -> int:
         )
         for sig in d.tripped:
             print(f"           └─ {sig.detector}: {sig.message}")
-        print(f"\n  handed back at {d.action.value.upper()} — nothing paused, nothing killed.")
+        print(f"\n  handed back at {d.action.value.upper()}, nothing paused, nothing killed.")
         print(
             f"  the wrapper applied a {gov.policy.throttle_delay_seconds}s delay "
             f"({gov.throttle.applications} time(s)) before returning control."
@@ -162,7 +162,7 @@ def main() -> int:
         print("  the caller now decides: truncate the transcript, or keep paying.\n")
         return 0
 
-    print("\n  loop completed without escalating — nothing to demonstrate\n")
+    print("\n  loop completed without escalating; nothing to demonstrate\n")
     return 1
 
 
