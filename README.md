@@ -394,7 +394,7 @@ command or labelled as estimates.
 | | Thesis |
 |---|---|
 | **[Switchboard](https://github.com/JoaquinDG/switchboard)**, *route* | Which model should this task go to, and what did that choice cost? Routing and economics as an explicit, auditable policy. |
-| **Quorum**, *deliberate* | When one model's answer isn't enough, how do several disagree productively? Multi-model deliberation with a recorded transcript. |
+| **[Quorum](https://github.com/JoaquinDG/quorum)**, *deliberate* | When one model's answer isn't enough, how do several disagree productively? Multi-model deliberation with a recorded transcript. |
 | **Governor**, *supervise* | When a run goes wrong, who notices and what do they do about it? Behavioural supervision with a graduated response. |
 
 The trace formats are documented side by side on purpose: each repo's claim
