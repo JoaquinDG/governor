@@ -1,6 +1,6 @@
 [project]
 name = "governor-agent"
-version = "0.2.0"
+version = "0.4.0"
 description = "A runaway-session governor for LLM agent loops: deterministic detectors, a graduated response ladder, and an auditable incident trace."
 readme = "README.md"
 requires-python = ">=3.10"

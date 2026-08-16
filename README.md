@@ -15,7 +15,7 @@ and the experiments need an API key and are the only things here that do.
 
 ```bash
 # Offline. No keys, deterministic, scripted agents.
-PYTHONPATH=src python3 -m unittest discover -s tests   # 106 unit tests
+PYTHONPATH=src python3 -m unittest discover -s tests   # 109 unit tests
 PYTHONPATH=src python3 evals/runaway_eval.py           # 13 scenarios
 PYTHONPATH=src python3 examples/quickstart.py          # scripted agent, no API keys
 
@@ -66,7 +66,7 @@ FALSE-POSITIVE GUARDS: must be left alone
 
 DETECTOR OVERHEAD
 ----------------------------------------------------------------------------------------------
-       389.7 us per event  (2,566 events/sec, 9 detectors, 60-event window)
+       384.1 us per event  (2,604 events/sec, 9 detectors, 60-event window)
 
 13/13 scenarios passed
 ```
@@ -534,7 +534,7 @@ src/governor/
   supervised.py   Supervised: wrap anything with .run(task)
   tracing.py      JSONL incident log + schema documentation
   replay.py       rebuild an incident from the trace alone
-tests/            106 unit tests (detectors, ladder, governor, wrapper, replay)
+tests/            109 unit tests (detectors, ladder, governor, wrapper, replay)
 evals/            13 scenarios: 7 failure modes, 6 false-positive guards, latency
 examples/         quickstart (scripted) + live_agent (real model, real tools)
                   + supervised_broker (real Switchboard, offline)
@@ -559,7 +559,7 @@ work they did not touch.
 
 ## Changelog
 
-**Unreleased**
+**0.4.0**
 - New `empty_output` detector: consecutive turns that bill output tokens and
   return no text, the reasoning-model blind spot the live panel found twice
 - `retry_storm` and `tool_loop` weighted above the text detectors, matching
