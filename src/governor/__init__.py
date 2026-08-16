@@ -54,7 +54,7 @@ from .supervised import Supervised, extract_outcomes
 from .throttle import Throttle, ThrottleEffect
 from .tracing import IncidentLog, read_trace
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 __all__ = [
     "Action",

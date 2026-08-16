@@ -1,8 +1,11 @@
 # Governor
 
 [![ci](https://github.com/JoaquinDG/governor/actions/workflows/ci.yml/badge.svg)](https://github.com/JoaquinDG/governor/actions/workflows/ci.yml)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.21966600.svg)](https://doi.org/10.5281/zenodo.21966600)
 
 **A runaway-session governor for LLM agent loops.**
+
+📄 White paper: [The Watchdog That Never Sleeps: Governor, Deterministic Supervision for Runaway AI Agents](https://doi.org/10.5281/zenodo.21966600) (Zenodo, August 2026)
 
 Named after the mechanical governor on a steam engine: a dumb, deterministic
 device that caps speed without understanding the engine. It does not reason
@@ -15,7 +18,7 @@ and the experiments need an API key and are the only things here that do.
 
 ```bash
 # Offline. No keys, deterministic, scripted agents.
-PYTHONPATH=src python3 -m unittest discover -s tests   # 109 unit tests
+PYTHONPATH=src python3 -m unittest discover -s tests   # 115 unit tests
 PYTHONPATH=src python3 evals/runaway_eval.py           # 13 scenarios
 PYTHONPATH=src python3 examples/quickstart.py          # scripted agent, no API keys
 
@@ -510,11 +513,11 @@ style: stdlib-only, offline-first, explicit policy objects, JSONL traces,
 scenario evals with a scorecard, and claims that are demonstrated by a
 command or labelled as estimates.
 
-| | Thesis |
-|---|---|
-| **[Switchboard](https://github.com/JoaquinDG/switchboard)**, *route* | Which model should this task go to, and what did that choice cost? Routing and economics as an explicit, auditable policy. |
-| **[Quorum](https://github.com/JoaquinDG/quorum)**, *deliberate* | When one model's answer isn't enough, how do several disagree productively? Multi-model deliberation with a recorded transcript. |
-| **Governor**, *supervise* | When a run goes wrong, who notices and what do they do about it? Behavioural supervision with a graduated response. |
+| | Thesis | Paper |
+|---|---|---|
+| **[Switchboard](https://github.com/JoaquinDG/switchboard)**, *route* | Which model should this task go to, and what did that choice cost? Routing and economics as an explicit, auditable policy. | [Stop Sending Everything to the Smartest Model](https://doi.org/10.5281/zenodo.21953772) |
+| **[Quorum](https://github.com/JoaquinDG/quorum)**, *deliberate* | When one model's answer isn't enough, how do several disagree productively? Multi-model deliberation with a recorded transcript. | [Make the LLMs Argue](https://doi.org/10.5281/zenodo.21962850) |
+| **Governor**, *supervise* | When a run goes wrong, who notices and what do they do about it? Behavioural supervision with a graduated response. | [The Watchdog That Never Sleeps](https://doi.org/10.5281/zenodo.21966600) |
 
 The trace formats are documented side by side on purpose: each repo's claim
 is that the file is the record and the renderer is disposable.
@@ -534,7 +537,8 @@ src/governor/
   supervised.py   Supervised: wrap anything with .run(task)
   tracing.py      JSONL incident log + schema documentation
   replay.py       rebuild an incident from the trace alone
-tests/            109 unit tests (detectors, ladder, governor, wrapper, replay)
+CITATION.cff      machine-readable citation; drives GitHub's "Cite this repository"
+tests/            115 unit tests (detectors, ladder, governor, wrapper, replay)
 evals/            13 scenarios: 7 failure modes, 6 false-positive guards, latency
 examples/         quickstart (scripted) + live_agent (real model, real tools)
                   + supervised_broker (real Switchboard, offline)
@@ -557,7 +561,69 @@ work they did not touch.
 - Webhook notifier preset: "pause and page me" for unattended runs that
   would rather wait than die
 
+## Paper and repository
+
+Every number in the white paper traces to a command or a committed artifact
+in this repository; see the paper's Appendix B.
+
+**Paths cited by a published paper are frozen.** `experiments/FINDINGS.md`,
+`evals/runaway_eval.py` and `examples/live_agent.py` are referenced by an
+immutable DOI record. They may be added to, never renamed or deleted; if one
+has to move, leave a stub at the old path pointing at the new one.
+`tests/test_paper_claims.py` fails the build if any of them goes missing, or
+if the counts quoted below stop matching what the suites actually report.
+
+The paper reports the August 2026 values: 109 unit tests, 13 of 13
+scenarios, and detector overhead of about 0.4 ms per event on a saturated
+60-event window.
+
+Today this repository runs **115 unit tests** and **13 of 13 scenarios**,
+at about 0.4 ms per event. The six tests added since publication are the
+guards in `tests/test_paper_claims.py` and `tests/test_version.py` that keep
+this section and the frozen paths honest; no scenario, threshold or measured
+result changed. Where the repository moves further past the paper, this
+README will say so here rather than drifting quietly.
+
+## Citation
+
+If you use this software or its results, please cite the preprint.
+
+> Diaz Gutierrez de Quijano, J. (2026). *The Watchdog That Never Sleeps:
+> Governor, Deterministic Supervision for Runaway AI Agents.* Zenodo.
+> https://doi.org/10.5281/zenodo.21966600
+
+```bibtex
+@misc{diazgutierrezdequijano2026governor,
+  author    = {Diaz Gutierrez de Quijano, Joaquin},
+  title     = {The Watchdog That Never Sleeps: Governor, Deterministic Supervision for Runaway AI Agents},
+  year      = {2026},
+  month     = aug,
+  publisher = {Zenodo},
+  version   = {v1},
+  doi       = {10.5281/zenodo.21966600},
+  url       = {https://doi.org/10.5281/zenodo.21966600}
+}
+```
+
+The badge and BibTeX above use the **version DOI** (`...600`), which always
+resolves to this exact release. Zenodo also mints a **concept DOI**
+[`10.5281/zenodo.21966599`](https://doi.org/10.5281/zenodo.21966599), which
+follows the newest version; cite that one if you want the reference to track
+future releases.
+
+`CITATION.cff` carries the same metadata, so GitHub's "Cite this repository"
+button stays in step with this section.
+
 ## Changelog
+
+**0.4.1**
+- Published as a preprint: DOI badge, white-paper link, `CITATION.cff`, and a
+  BibTeX entry, with both sibling DOIs in the trilogy table
+- `tests/test_paper_claims.py` freezes the three paths the paper's Appendix B
+  cites and fails the build if the counts quoted in the README stop matching
+  what the suites report
+- README now carries the paper's August 2026 figures and today's separately,
+  so moving past the paper is a visible decision rather than quiet drift
 
 **0.4.0**
 - New `empty_output` detector: consecutive turns that bill output tokens and

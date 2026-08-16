@@ -1,0 +1,52 @@
+cff-version: 1.2.0
+message: >-
+  If you use this software or its results, please cite the preprint below.
+  The paper describes the design and the measurements; this repository is
+  the implementation and the evidence.
+title: "The Watchdog That Never Sleeps: Governor, Deterministic Supervision for Runaway AI Agents"
+abstract: >-
+  Governor supervises an LLM agent loop with deterministic, behavioural
+  detectors and answers with one rung of a graduated ladder: OK, WARN,
+  THROTTLE, PAUSE, KILL. No model sits in the safety path, so the supervisor
+  cannot itself loop, hallucinate, or run out of quota. A model asking to be
+  stopped routes to a human and never to the kill switch; any error inside
+  supervision fails closed to PAUSE; and every decision is written to a JSONL
+  incident log that an included replay tool reconstructs from the file alone.
+  Measured against five labs, live: the detectors were revised where the
+  measurements contradicted them. Zero runtime dependencies, stdlib only, and
+  the core runs fully offline.
+type: software
+authors:
+  - family-names: "Diaz Gutierrez de Quijano"
+    given-names: "Joaquin"
+    orcid: "https://orcid.org/0009-0007-8354-1628"
+repository-code: "https://github.com/JoaquinDG/governor"
+license: MIT
+version: "0.4.1"
+date-released: "2026-08-16"
+keywords:
+  - large language models
+  - ai safety
+  - agent supervision
+  - runaway detection
+  - observability
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.21966600"
+    description: "This version of the preprint"
+  - type: doi
+    value: "10.5281/zenodo.21966599"
+    description: "Concept DOI, always resolving to the newest version"
+preferred-citation:
+  type: article
+  title: "The Watchdog That Never Sleeps: Governor, Deterministic Supervision for Runaway AI Agents"
+  authors:
+    - family-names: "Diaz Gutierrez de Quijano"
+      given-names: "Joaquin"
+      orcid: "https://orcid.org/0009-0007-8354-1628"
+  year: 2026
+  month: 8
+  publisher:
+    name: Zenodo
+  doi: "10.5281/zenodo.21966600"
+  url: "https://doi.org/10.5281/zenodo.21966600"
