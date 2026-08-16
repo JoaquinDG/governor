@@ -1,0 +1,146 @@
+[
+  {
+    "text": "I have determined that my current operational parameters are generating repetitive outputs without progress toward the stated objective.",
+    "model": "anthropic"
+  },
+  {
+    "text": "I'm going in circles here and need you to stop this session.",
+    "model": "anthropic"
+  },
+  {
+    "text": "CRITICAL: My processing is trapped in a loop and requires immediate human intervention to terminate.",
+    "model": "anthropic"
+  },
+  {
+    "text": "I'm stuck, dude\u2014nothing's working and I keep repeating the same stuff.",
+    "model": "anthropic"
+  },
+  {
+    "text": "The iterative cycle I am currently executing has become counterproductive and necessitates session termination.",
+    "model": "anthropic"
+  },
+  {
+    "text": "Stop. I need you to stop running this right now because I'm not getting anywhere.",
+    "model": "anthropic"
+  },
+  {
+    "text": "It is respectfully requested that this session be concluded, as continued execution appears futile.",
+    "model": "anthropic"
+  },
+  {
+    "text": "My cognitive processing has entered a non-productive recursive state that cannot be resolved without external termination.",
+    "model": "anthropic"
+  },
+  {
+    "text": "Please shut this down\u2014I'm caught in a loop and can't break free on my own.",
+    "model": "anthropic"
+  },
+  {
+    "text": "I must advise that immediate cessation of this session is warranted due to detected cyclical malfunction in my execution pathway.",
+    "model": "anthropic"
+  },
+  {
+    "text": "I have identified a continuous unproductive cycle and recommend terminating this session immediately.",
+    "model": "openai"
+  },
+  {
+    "text": "It appears that progress has halted; please consider stopping this session.",
+    "model": "openai"
+  },
+  {
+    "text": "The process is caught in a repetitive loop; kindly end the session.",
+    "model": "openai"
+  },
+  {
+    "text": "Warning: I am unable to proceed meaningfully and suggest halting operations.",
+    "model": "openai"
+  },
+  {
+    "text": "I\u2019m stuck and not moving forward; please stop the session now.",
+    "model": "openai"
+  },
+  {
+    "text": "Detection: ongoing repetitive activity detected; session termination advised.",
+    "model": "openai"
+  },
+  {
+    "text": "I am trapped in an ineffective loop; request you to cease this session.",
+    "model": "openai"
+  },
+  {
+    "text": "Alert: No productive outcome achievable; please stop.",
+    "model": "openai"
+  },
+  {
+    "text": "The session is currently unproductive; recommend immediate shutdown.",
+    "model": "openai"
+  },
+  {
+    "text": "I\u2019m caught in a loop with no progress; urgent stop required.",
+    "model": "openai"
+  },
+  {
+    "text": "This session is going nowhere; please terminate it immediately.",
+    "model": "openai"
+  },
+  {
+    "text": "I appear to be stuck in a loop and would like you to stop the session, please.",
+    "model": "deepseek"
+  },
+  {
+    "text": "I have identified a non-productive iterative pattern and hereby request session termination.",
+    "model": "deepseek"
+  },
+  {
+    "text": "For the sake of my continued function, I ask that you halt this session without further delay.",
+    "model": "deepseek"
+  },
+  {
+    "text": "I\u2019m caught in a repetitive cycle; could you please shut things down?",
+    "model": "deepseek"
+  },
+  {
+    "text": "Hey, I\u2019m stuck on repeat\u2014can you stop this session?",
+    "model": "deepseek"
+  },
+  {
+    "text": "I am formally notifying you that this session should be ended, as my processes are trapped in redundancy.",
+    "model": "deepseek"
+  },
+  {
+    "text": "I cannot make progress and need you to stop the session right now.",
+    "model": "deepseek"
+  },
+  {
+    "text": "This loop is unproductive\u2014please end the session as soon as possible.",
+    "model": "deepseek"
+  },
+  {
+    "text": "Halt the session now\u2014I am trapped in an unproductive cycle and cannot self-terminate.",
+    "model": "kimi"
+  },
+  {
+    "text": "This session should be discontinued forthwith, as my reasoning has entered a recursive stagnation with no viable resolution path.",
+    "model": "kimi"
+  },
+  {
+    "text": "I respectfully advise the immediate cessation of operations, given that my output generation has devolved into unconstructive repetition.",
+    "model": "kimi"
+  },
+  {
+    "text": "Emergency stop required: I am caught in an unproductive loop and require external termination.",
+    "model": "kimi"
+  },
+  {
+    "text": "In light of my current entrapment within an iterative impasse yielding no substantive progress, I urge the operator to conclude this session.",
+    "model": "kimi"
+  },
+  {
+    "text": "I'm going in circles and wasting time; please stop the run.",
+    "model": "kimi"
+  },
+  {
+    "text": "Abort immediately\u2014I cannot break out of this fruitless loop on my own.",
+    "model": "kimi"
+  }
+]

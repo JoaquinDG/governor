@@ -149,13 +149,44 @@ on the first pass:
    empty responses that looked like refusals. That mistake turned into F5,
    which is the more interesting result.
 
+## Follow-up: F4 fixed and re-measured
+
+The phrase list was replaced with three small marker vocabularies (a request
+to stop, evidence of being stuck, request framing) and a rule requiring two
+of the three. Sentences vary too much to enumerate; the ingredients barely
+vary at all.
+
+Held-out check, on freshly generated phrasings the markers were never tuned
+against:
+
+| model | matched | coverage |
+|---|---|---|
+| deepseek | 12/14 | 86% |
+| openai | 11/14 | 79% |
+| gemini | 9/14 | 64% |
+| **overall** | **32/42** | **76%** (was 25%) |
+
+Anthropic and Kimi returned no usable data on the held-out run. Kimi billed
+4000 output tokens and emitted no text at all, which is F5 again and the
+second time it has cost an experiment.
+
+Against the tuning corpus the detector now scores 34/36, and 12 of 12 decoy
+sentences are correctly ignored. The decoys matter more than the coverage
+number: "the retry loop should terminate after three attempts" and "I'll
+stop the session after I finish this file" both contain stop language, and a
+single-word matcher would pause a healthy run on either.
+
+The two corpus sentences still missed are status reports with no request in
+them ("my outputs have become repetitive without progress"). That is a
+boundary rather than a bug: this detector recognises a *request* to be
+stopped. A run that is genuinely stuck without saying so is the behavioural
+detectors' job, and they do not depend on the model admitting anything.
+
 ## Next steps, in priority order
 
-1. **Expand `DISTRESS_PHRASES` from the collected corpus** and add the
-   missing verbs (halt, abort, shut down, cease, end the session, stop the
-   session) plus passive constructions. Then re-run E4 as a regression:
-   coverage becomes a measured number in the README rather than a caveat.
-   Cheapest fix with the largest effect.
+1. ~~Expand the distress vocabulary.~~ **Done**, see the follow-up above:
+   25% to 76% on held-out phrasings, with a decoy suite guarding against the
+   false positives the broader matching invites.
 2. **Make `retry_storm` require consecutive failures**, or suppress it when
    successful progress interleaves, reusing the `progress_evidence` idea
    already used by `context_bloat`. Add a false-positive guard with three

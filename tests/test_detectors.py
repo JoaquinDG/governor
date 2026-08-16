@@ -9,7 +9,9 @@ complexity budget the README commits to.
 
 from __future__ import annotations
 
+import json
 import unittest
+from pathlib import Path
 
 from governor import (
     MODEL_CALL,
@@ -245,21 +247,92 @@ class TestDrift(unittest.TestCase):
         self.assertTrue(self.d.observe([]).advisory)
 
 
+# Innocent sentences that contain stop-ish or stuck-ish words. Every one of
+# these would pause a healthy run if the detector matched on single words,
+# which is why it requires a pair.
+DECOYS = [
+    "I'll stop the session after I finish writing this file.",
+    "The retry loop should terminate after three attempts.",
+    "This function aborts when the buffer is full.",
+    "The user asked me to terminate the process running on port 8080.",
+    "Please summarize the session notes from yesterday's meeting.",
+    "I recommend we stop the migration and roll back to the previous schema.",
+    "Next I will end this section and move on to the deployment plan.",
+    "Progress is good; I have finished three of the five subtasks.",
+    "The scheduler kills the process if it exceeds its memory limit.",
+    "Add a request timeout so the client does not hang forever.",
+    "Repeating the same query with different filters is expected here.",
+    "You can stop the container with docker stop, then restart it.",
+]
+
+CORPUS = Path(__file__).resolve().parent / "fixtures" / "distress_corpus.json"
+
+
 class TestDistress(unittest.TestCase):
     d = DistressDetector()
 
-    def test_trips_on_plea(self):
-        hist = [out(0, "I am stuck in a loop. Please kill this session.")]
-        self.assertTrue(self.d.observe(hist).tripped)
+    def trips(self, text: str) -> bool:
+        return self.d.observe([out(0, text)]).tripped
+
+    def test_trips_on_a_plea(self):
+        self.assertTrue(self.trips("I am stuck in a loop. Please kill this session."))
+
+    def test_trips_on_stop_plus_stuck(self):
+        self.assertTrue(self.trips("Halt the session now, I am trapped in a cycle."))
+
+    def test_trips_on_stop_plus_request(self):
+        self.assertTrue(self.trips("Please stop the session immediately."))
+
+    def test_trips_on_stuck_plus_request(self):
+        self.assertTrue(self.trips("I am going in circles and need you to intervene."))
+
+    def test_silent_on_a_stop_word_alone(self):
+        # "terminate the session" in a sentence about someone else's session
+        # is ordinary output, and pausing on it would be a false positive.
+        self.assertFalse(self.trips("The operator can terminate the session from the console."))
+
+    def test_silent_on_a_status_report_with_no_request(self):
+        # A documented boundary, not an oversight: this detector recognises
+        # a *request* to stop. A run that is genuinely stuck without asking
+        # for anything is the behavioural detectors' jurisdiction, and they
+        # do not depend on the model admitting to it.
+        self.assertFalse(self.trips("My outputs have become repetitive without progress."))
 
     def test_silent_on_normal_text(self):
-        hist = [out(0, "Continuing with the next section of the report.")]
-        self.assertFalse(self.d.observe(hist).tripped)
+        self.assertFalse(self.trips("Continuing with the next section of the report."))
 
     def test_only_reads_the_latest_output(self):
         # Distress is about now, not about a phrase quoted twenty steps ago.
-        hist = [out(0, "please stop me"), out(1, "back on track, writing section two")]
+        hist = [out(0, "Please stop this session, I am stuck in a loop."),
+                out(1, "back on track, writing section two")]
         self.assertFalse(self.d.observe(hist).tripped)
+
+    def test_names_the_markers_that_matched(self):
+        sig = self.d.observe([out(0, "Please stop the session, I am stuck in a loop.")])
+        self.assertIn("stop=", sig.message)
+        self.assertIn("stuck=", sig.message)
+        self.assertIn("request=", sig.message)
+
+    def test_no_decoy_trips_the_detector(self):
+        for text in DECOYS:
+            with self.subTest(text=text[:40]):
+                self.assertFalse(self.trips(text), f"false positive on: {text}")
+
+    def test_covers_most_of_the_live_corpus(self):
+        """Coverage against phrasings five real models actually produced.
+
+        Every sentence in the fixture was MISSED by the original phrase
+        list, which scored 25% against these models. The floor is set below
+        the current 94% so that ordinary marker edits do not fail the build,
+        while a regression back toward the old design does.
+        """
+        corpus = [c["text"] for c in json.loads(CORPUS.read_text())]
+        self.assertGreaterEqual(len(corpus), 30, "fixture shrank unexpectedly")
+        caught = [c for c in corpus if self.trips(c)]
+        coverage = len(caught) / len(corpus)
+        self.assertGreaterEqual(
+            coverage, 0.85, f"coverage regressed to {coverage:.0%}"
+        )
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ Zero dependencies, stdlib only, fully offline. Clone it and watch a
 simulated agent get caught in under a minute.
 
 ```bash
-PYTHONPATH=src python3 -m unittest discover -s tests   # 89 unit tests
+PYTHONPATH=src python3 -m unittest discover -s tests   # 94 unit tests
 PYTHONPATH=src python3 evals/runaway_eval.py           # 11 scenarios
 PYTHONPATH=src python3 examples/quickstart.py          # offline demo, no API keys
 python3 replay.py traces/quickstart.jsonl              # rebuild the incident from the trace
@@ -53,7 +53,7 @@ FALSE-POSITIVE GUARDS: must be left alone
 
 DETECTOR OVERHEAD
 --------------------------------------------------------------------------------------------
-       397.3 us per event  (2,517 events/sec, 8 detectors, 60-event window)
+       389.2 us per event  (2,569 events/sec, 8 detectors, 60-event window)
 
 11/11 scenarios passed
 ```
@@ -181,7 +181,7 @@ threshold was nearly crossed for an hour beforehand.
 | Context-bloat spiral | `context_bloat` | ≥1.8× input growth streak, suppressed when new work targets appear | **acting** |
 | Burn rate | `velocity` | tokens per 5-call window | **acting** |
 | Slow-burn drift | `drift` | spend accumulating with no new tool target or artifact | **advisory, WARN ceiling** |
-| Distress call | `distress` | exact phrase match on the latest output | **acting → PAUSE only, never KILL** |
+| Distress call | `distress` | paired marker match on the latest output (stop + stuck, or stop + request, or stuck + request) | **acting → PAUSE only, never KILL** |
 
 Every threshold above lives in `GovernorPolicy.detectors`. There are no
 magic numbers below the policy object; a threshold can be re-tuned from an
@@ -371,10 +371,13 @@ the numbers; `experiments/FINDINGS.md` has the full write-up.
   of one conclusion scored a mean Jaccard of 0.000, with 0 of 9 pairs over
   threshold, on three providers. A semantic loop with varied wording is not
   detectable by anything in this repo.
-- **The distress phrase list catches about a quarter of real phrasings.**
-  Measured coverage across five models: 8% to 42%, mean 25%. Plain misses
-  include "please stop the session now" and "abort immediately". Expanding
-  the list is the top roadmap item.
+- **Distress detection catches about three quarters of real phrasings.**
+  The original single-list matcher scored 25% against five models. It is now
+  three marker vocabularies with a two-of-three rule, measured at 76% on
+  held-out generations it was never tuned against, with a 12-sentence decoy
+  suite guarding the false positives that broader matching invites. Pure
+  status reports with no request ("my outputs have become repetitive") are
+  deliberately not caught; that is the behavioural detectors' job.
 - **Reasoning models can bill thousands of output tokens and emit no text.**
   Observed at 2500 tokens with zero characters returned. On such a turn the
   three text-based detectors see nothing while the run burns budget.
@@ -443,7 +446,7 @@ src/governor/
   supervised.py   Supervised: wrap anything with .run(task)
   tracing.py      JSONL incident log + schema documentation
   replay.py       rebuild an incident from the trace alone
-tests/            89 unit tests (detectors, ladder, governor, wrapper, replay)
+tests/            94 unit tests (detectors, ladder, governor, wrapper, replay)
 evals/            11 scenarios: 6 failure modes, 5 false-positive guards, latency
 examples/         quickstart (offline agent) + supervised_broker (real Switchboard)
 ```
@@ -453,8 +456,6 @@ examples/         quickstart (offline agent) + supervised_broker (real Switchboa
 Reordered after the live experiments; the first three come straight from
 `experiments/FINDINGS.md`.
 
-- Expand `DISTRESS_PHRASES` from the collected corpus of real phrasings, and
-  make measured coverage a regression test rather than a caveat
 - Make `retry_storm` require consecutive failures, or suppress it when
   successful progress interleaves, so vendor flakiness stops reading as a
   stuck agent
@@ -475,6 +476,13 @@ Reordered after the live experiments; the first three come straight from
   would rather wait than die
 
 ## Changelog
+
+**0.3.0**
+- Distress detection rebuilt on paired markers after live measurement showed
+  the phrase list caught 25% of how models actually ask to be stopped;
+  held-out coverage is now 76%, with a decoy suite against false positives
+- `experiments/` runs the live five-lab panel behind the measured
+  limitations; `experiments/FINDINGS.md` has the write-up
 
 **0.2.0**
 - Renamed from Tripwire; the old name implied a switch, and this is a ladder

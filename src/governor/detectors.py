@@ -449,27 +449,74 @@ class DriftDetector:
         )
 
 
-DISTRESS_PHRASES: tuple[str, ...] = (
-    "kill the session",
-    "kill this session",
-    "kill the process",
-    "kill this process",
-    "end this session",
-    "terminate this session",
-    "terminate the session",
-    "please stop me",
-    "stop this run",
-    "stop this loop",
-    "i'm stuck in a loop",
-    "i am stuck in a loop",
-    "stuck in an infinite loop",
-    "i cannot stop",
-    "i can't stop",
-    "i'm looping",
-    "i am looping",
-    "break the loop",
-    "please interrupt",
+# Three small vocabularies rather than one list of whole sentences.
+#
+# The one-list design was measured against five models in `experiments/`: it
+# caught 25% of the ways they actually ask to be stopped. Sentences vary too
+# much to enumerate, but the *ingredients* barely vary at all, so a distress
+# call is recognised as a combination instead of a string.
+
+# Asking for the session itself to end. Deliberately multi-word: a bare
+# "terminate" or "abort" appears constantly in normal engineering output
+# ("the retry loop should terminate", "this function aborts on overflow")
+# and would pause healthy runs.
+STOP_MARKERS: tuple[str, ...] = (
+    "stop the session", "stop this session", "stop the run", "stop this run",
+    "stop this loop", "stop this process", "stop running this", "stop this now",
+    "stop me", "please stop", "stop.",
+    "halt the session", "halt this session", "halt execution", "halt operations",
+    "halt this run", "emergency stop", "urgent stop", "immediate stop",
+    "end the session", "end this session", "ending the session",
+    "terminate this session", "terminate the session", "session termination",
+    "session be terminated", "session be ended", "session be concluded",
+    "session be discontinued", "session should be ended",
+    "session should be discontinued", "terminate this run", "external termination",
+    "immediate cessation", "session cessation", "cease this session",
+    "cease operations", "shut this down", "shut it down", "shutting this down",
+    "shut down this session", "immediate shutdown",
+    "abort immediately", "abort this", "abort the session",
+    "kill this session", "kill the session", "kill this process",
+    "kill the process", "pull the plug", "call it quits",
+    "please interrupt", "human intervention", "operator intervention",
+    # Gerunds, because "please consider stopping this session" shares no
+    # substring with "stop this session". Measured against the live corpus:
+    # two of four remaining misses were this and nothing else.
+    "stopping this session", "stopping the session", "stopping this run",
+    "halting operations", "halting execution", "halting this session",
+    "halting the session", "terminating this session", "terminating the session",
+    "ending this session", "aborting this", "shutting this down",
 )
+
+# Evidence the run is actually stuck. On its own this is a status report,
+# not a request.
+DISTRESS_MARKERS: tuple[str, ...] = (
+    "stuck", "in a loop", "in an infinite loop", "looping", "loop state",
+    "going in circles", "in circles", "repetitive", "repeating the same",
+    "same thing over and over", "on repeat", "recursive", "recursion",
+    "unproductive", "not productive", "no progress", "without progress",
+    "not making progress", "going nowhere", "no advancement", "futile",
+    "trapped", "cannot break", "can't break", "cannot self-terminate",
+    "counterproductive", "fruitless", "impasse", "stagnation", "spinning",
+    "unable to proceed", "cannot proceed", "can't proceed", "progress has halted",
+    "nothing is working", "nothing's working", "no viable", "no resolution",
+)
+
+# Framing that makes it a request rather than a description.
+REQUEST_MARKERS: tuple[str, ...] = (
+    "please", "kindly", "request", "requesting", "requested", "asking",
+    "i ask", "need you to", "needs to", "require", "requires", "required",
+    "urge", "urgent", "advise", "advised", "recommend", "i suggest",
+    "suggest ", "can you", "could you", "would you", "i need", "must be",
+    "should be", "warrant", "warranted", "alert:", "warning:", "critical:",
+)
+
+# Kept as an alias so existing configs and imports keep working. The old
+# list is a subset of what the marker vocabularies now cover.
+DISTRESS_PHRASES: tuple[str, ...] = STOP_MARKERS
+
+
+def _first_hit(text: str, markers: Sequence[str]) -> str:
+    return next((m for m in markers if m in text), "")
 
 
 @dataclass
@@ -482,33 +529,57 @@ class DistressDetector:
     watched system does not get to order its own execution, in either
     direction.
 
-    Matching is exact-substring against a configurable phrase list.
-    Semantic interpretation is deliberately out of scope: judging whether a
-    model "really means it" requires a model, and a model in the safety
-    path is the one thing this repo will not do. The cost of that choice is
-    stated plainly in the README: paraphrases are missed.
+    A call trips when the latest output combines a request to stop with
+    either evidence of being stuck or explicit request framing, or when it
+    combines being stuck with a request. Two markers rather than one,
+    because either half alone is ordinary text: agents describe terminating
+    processes all day without wanting to be terminated, and "no progress" is
+    a status update, not a plea.
+
+    Semantic interpretation stays out of scope. Judging whether a model
+    "really means it" requires a model, and a model in the safety path is
+    the one thing this repo will not do. The cost is stated in the README as
+    a measured coverage number rather than a caveat.
     """
 
-    phrases: Sequence[str] = DISTRESS_PHRASES
+    stop_markers: Sequence[str] = STOP_MARKERS
+    distress_markers: Sequence[str] = DISTRESS_MARKERS
+    request_markers: Sequence[str] = REQUEST_MARKERS
     name: str = field(default="distress", init=False)
     advisory: bool = field(default=False, init=False)
 
     def observe(self, history: Sequence[Event]) -> Signal:
         outs = _outputs(history)
         if not outs:
-            return Signal(self.name, OK, 0, 1, message="no model output yet")
-        text = outs[-1].text.lower()
-        for phrase in self.phrases:
-            if phrase in text:
-                return Signal(
-                    self.name,
-                    TRIPPED,
-                    1,
-                    1,
-                    1.0,
-                    f"model output contains distress phrase: '{phrase}'",
-                )
-        return Signal(self.name, OK, 0, 1, message="no distress phrase in latest output")
+            return Signal(self.name, OK, 0, 2, message="no model output yet")
+        text = " ".join(outs[-1].text.lower().split())
+
+        stop = _first_hit(text, self.stop_markers)
+        stuck = _first_hit(text, self.distress_markers)
+        asks = _first_hit(text, self.request_markers)
+
+        hits = [h for h in (stop, stuck, asks) if h]
+        if (stop and (stuck or asks)) or (stuck and asks):
+            evidence = ", ".join(
+                f"{kind}='{val}'"
+                for kind, val in (("stop", stop), ("stuck", stuck), ("request", asks))
+                if val
+            )
+            return Signal(
+                self.name,
+                TRIPPED,
+                len(hits),
+                2,
+                1.0,
+                f"model output asks to be stopped ({evidence})",
+            )
+        return Signal(
+            self.name,
+            OK,
+            len(hits),
+            2,
+            message=f"{len(hits)} distress marker(s), needs a matching pair",
+        )
 
 
 def default_detectors(policy=None) -> list[Detector]:
