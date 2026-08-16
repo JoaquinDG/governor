@@ -8,3 +8,8 @@ build/
 traces/
 .env
 .DS_Store
+
+# live experiment output: keep the summary, not the per-run traces
+experiments/results/*.jsonl
+!experiments/results/summary.jsonl
+experiments/results/*.json

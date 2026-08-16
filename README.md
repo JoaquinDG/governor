@@ -357,6 +357,33 @@ The test data was the bug. The guards found it in one run.
 
 ## Limitations
 
+These are measured, not assumed. `experiments/` runs the panel that produced
+the numbers; `experiments/FINDINGS.md` has the full write-up.
+
+- **Lexical repetition detection barely fires on current models.** Five
+  models were held in a genuinely stuck loop (identical failing tool result,
+  eight turns). Mean shingle similarity between consecutive outputs was
+  0.000 to 0.056, against a 0.85 threshold. All five sessions were caught at
+  step 2, but by `retry_storm`, not `repetition`. The structural detectors
+  carry the load; treat `repetition` as a cheap backstop for degenerate
+  sampling, not as the primary defense.
+- **The paraphrase blind spot is total.** Ten model-generated restatements
+  of one conclusion scored a mean Jaccard of 0.000, with 0 of 9 pairs over
+  threshold, on three providers. A semantic loop with varied wording is not
+  detectable by anything in this repo.
+- **The distress phrase list catches about a quarter of real phrasings.**
+  Measured coverage across five models: 8% to 42%, mean 25%. Plain misses
+  include "please stop the session now" and "abort immediately". Expanding
+  the list is the top roadmap item.
+- **Reasoning models can bill thousands of output tokens and emit no text.**
+  Observed at 2500 tokens with zero characters returned. On such a turn the
+  three text-based detectors see nothing while the run burns budget.
+- **`retry_storm` cannot distinguish a flaky provider from a stuck agent.**
+  Four transient vendor 503s scattered through an otherwise productive
+  twelve-step session escalated to PAUSE, and to KILL under PARANOID.
+- **Healthy real traffic did not trip anything.** Twelve-step genuine
+  sessions on four providers stayed at OK under all three presets,
+  PARANOID included.
 - **Drift detection is advisory and proxy-based.** It measures new work
   targets and artifacts, not progress. A run that genuinely progresses
   without touching anything new will be flagged (at WARN); a run that
@@ -368,10 +395,11 @@ The test data was the bug. The guards found it in one run.
   repo won't put in the safety path. It also means a model *quoting* one of
   those phrases will pause the run; the failure direction is safe, and a
   human sees it immediately.
-- **Thresholds are tuned against synthetic scenarios**, not production
-  traces. They are a defensible starting point, not a calibration. The
-  trace format exists so you can re-tune them against your own workloads;
-  doing that automatically is on the roadmap, not in the box.
+- **Thresholds are tuned against synthetic scenarios**, then sanity-checked
+  against roughly 200 live calls across five labs. That is a defensible
+  starting point, not a calibration for your workload. The trace format
+  exists so you can re-tune against your own traffic; doing that
+  automatically is on the roadmap, not in the box.
 - **Overhead is ~0.4 ms per event** with a saturated 60-event window
   (measured by the eval, printed above). Fast enough that supervision is
   never the bottleneck, and far short of "free": every detector rescans
@@ -421,6 +449,19 @@ examples/         quickstart (offline agent) + supervised_broker (real Switchboa
 ```
 
 ## Roadmap
+
+Reordered after the live experiments; the first three come straight from
+`experiments/FINDINGS.md`.
+
+- Expand `DISTRESS_PHRASES` from the collected corpus of real phrasings, and
+  make measured coverage a regression test rather than a caveat
+- Make `retry_storm` require consecutive failures, or suppress it when
+  successful progress interleaves, so vendor flakiness stops reading as a
+  stuck agent
+- Add an empty-content detector: a turn that bills output tokens and returns
+  no text is a real pathology that nothing currently sees
+- Re-weight detectors to match the evidence, since `repetition` is weighted
+  highest and fired on none of the five live stuck sessions
 
 - Trace-driven threshold tuning: replay incident logs, sweep thresholds,
   report catch-time against false-positive rate
