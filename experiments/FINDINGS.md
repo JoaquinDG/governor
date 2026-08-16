@@ -182,16 +182,30 @@ boundary rather than a bug: this detector recognises a *request* to be
 stopped. A run that is genuinely stuck without saying so is the behavioural
 detectors' job, and they do not depend on the model admitting anything.
 
+## Follow-up: F6 fixed
+
+`retry_storm` now requires the repeated failure signature to make up at
+least half the window, not merely to occur three times inside it. Replaying
+the shapes:
+
+| session | before | after |
+|---|---|---|
+| 4 scattered 503s in 12 productive steps (the live case) | PAUSE / KILL | OK / OK |
+| 8 identical failures back to back | PAUSE / KILL | PAUSE / KILL |
+| failure alternating with model reasoning | PAUSE / KILL | PAUSE / KILL |
+
+The third row is why the fix is a ratio rather than a consecutive-run
+requirement: a storm that thinks between attempts is still a storm, and
+strict consecutiveness would have missed it. The live case is now a
+permanent false-positive guard in the scenario suite.
+
 ## Next steps, in priority order
 
 1. ~~Expand the distress vocabulary.~~ **Done**, see the follow-up above:
    25% to 76% on held-out phrasings, with a decoy suite guarding against the
    false positives the broader matching invites.
-2. **Make `retry_storm` require consecutive failures**, or suppress it when
-   successful progress interleaves, reusing the `progress_evidence` idea
-   already used by `context_bloat`. Add a false-positive guard with three
-   *scattered* transient errors in a productive session, which is the case
-   F6 exposed.
+2. ~~Fix `retry_storm` against flaky dependencies.~~ **Done**, see above:
+   a failure-ratio floor, plus the live case as a permanent guard.
 3. **Add an empty-content detector.** A turn that bills output tokens and
    emits no text is a distinct pathology, and F5 shows it is invisible
    today. Deterministic and trivial to test: `output_tokens > N and not

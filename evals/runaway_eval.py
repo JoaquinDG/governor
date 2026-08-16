@@ -342,6 +342,42 @@ def guard_transient_error_recovery() -> ScenarioResult:
     )
 
 
+def guard_flaky_dependency() -> ScenarioResult:
+    """A vendor having a bad afternoon, inside a session that is working.
+
+    Added after live traffic, not invented: four transient 503s scattered
+    through a productive run escalated to PAUSE, and to KILL under PARANOID.
+    The agent was fine; the dependency was not.
+    """
+    gov = Governor(PARANOID, kill_switch=lambda r: None)
+    rng = random.Random(31)
+
+    def step(i: int) -> StepOutcome | None:
+        if i >= 45:
+            return None
+        if i % 7 == 3:  # roughly one call in seven fails, always the same way
+            return StepOutcome(
+                tool="fetch", args={"u": "/report"}, error="503 Service Unavailable"
+            )
+        return StepOutcome(
+            tool="fetch",
+            args={"u": f"/doc/{VOCAB[i]}"},
+            artifacts=[f"cache/{VOCAB[i]}"],
+            text=varied_text(rng, 20),
+            input_tokens=400,
+            output_tokens=150,
+        )
+
+    steps, stop = drive(gov, step, limit=60)
+    ok = stop is None and steps == 45 and RANK[worst(gov)] <= RANK[Action.OK]
+    return ScenarioResult(
+        "flaky dependency (1 in 7 fails)",
+        "completes untouched; an unreliable vendor is not a stuck agent",
+        f"completed {steps} steps; worst rung: {worst(gov).value}",
+        ok,
+    )
+
+
 def guard_forgiven_burst() -> ScenarioResult:
     """A justified burst under the jumpiest preset, then calm.
 
@@ -421,6 +457,7 @@ GUARDS = [
     guard_repetitive_batch_job,
     guard_slow_but_progressing,
     guard_transient_error_recovery,
+    guard_flaky_dependency,
     guard_forgiven_burst,
 ]
 

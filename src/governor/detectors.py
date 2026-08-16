@@ -238,6 +238,12 @@ class RetryStormDetector:
     provider error retried verbatim is the same pathology wearing a
     different hat. Error strings are reduced to a signature first, so
     rotating request ids don't disguise one failure as many.
+
+    Repetition alone is not enough. The failures also have to *dominate* the
+    window, because a dependency that fails one call in three is unreliable
+    while the agent around it is working fine. Live traffic settled this:
+    four scattered vendor 503s inside an otherwise productive twelve-step
+    session used to escalate to PAUSE, and to KILL under PARANOID.
     """
 
     t: DetectorThresholds = field(default_factory=DetectorThresholds)
@@ -246,21 +252,37 @@ class RetryStormDetector:
 
     def observe(self, history: Sequence[Event]) -> Signal:
         need = self.t.retry_storm_repeat
-        failures = [
-            (e.tool or e.kind, e.args_key, e.error_key) for e in history if e.error
-        ][-self.t.retry_storm_window :]
+        window = list(history)[-self.t.retry_storm_window :]
+        failures = [(e.tool or e.kind, e.args_key, e.error_key) for e in window if e.error]
         if not failures:
             return Signal(self.name, OK, 0, need, message="no failed calls in window")
+
         (tool, _, _), count = Counter(failures).most_common(1)[0]
-        if count >= need:
+        ratio = len(failures) / len(window)
+        floor = self.t.retry_storm_min_failure_ratio
+
+        if count >= need and ratio >= floor:
             return Signal(
                 self.name,
                 TRIPPED,
                 count,
                 need,
                 min(1.0, 0.6 + 0.15 * count),
-                f"tool '{tool}' retried {count}x with identical args "
-                f"and an identical error signature",
+                f"tool '{tool}' retried {count}x with identical args and an "
+                f"identical error signature ({ratio:.0%} of the window failed)",
+            )
+        if count >= need:
+            # The signature repeats, but most of the window succeeded. That is
+            # what an unreliable dependency looks like from here, not what a
+            # stuck agent looks like, and the difference is the whole reason
+            # this detector can be trusted to pause a run.
+            return Signal(
+                self.name,
+                OK,
+                count,
+                need,
+                message=f"{count} identical failures but only {ratio:.0%} of the "
+                f"window failed (floor {floor:.0%}): flaky dependency, not a storm",
             )
         return Signal(self.name, OK, count, need, message=f"max identical failures {count}")
 

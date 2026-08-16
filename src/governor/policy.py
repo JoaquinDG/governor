@@ -50,9 +50,14 @@ class DetectorThresholds:
     tool_loop_repeat: int = 3
     tool_loop_window: int = 12
 
-    # retry_storm: identical call *and* identical failure, repeated
+    # retry_storm: identical call *and* identical failure, repeated, and
+    # dominating the window rather than sprinkled through it. The ratio was
+    # added after a live run: a vendor having a bad afternoon produced four
+    # scattered 503s in a twelve-step session that was otherwise productive,
+    # and the count alone escalated it to PAUSE.
     retry_storm_repeat: int = 3
     retry_storm_window: int = 12
+    retry_storm_min_failure_ratio: float = 0.5
 
     # oscillation: A B A B / A B C A B C state cycles
     oscillation_max_period: int = 3

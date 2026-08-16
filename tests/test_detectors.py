@@ -128,6 +128,40 @@ class TestRetryStorm(unittest.TestCase):
         hist = [call(i, "fetch", {"u": "/x"}) for i in range(5)]
         self.assertFalse(self.d.observe(hist).tripped)
 
+    def test_silent_when_failures_are_scattered_through_a_working_session(self):
+        """A flaky dependency is not a stuck agent.
+
+        This is the live-traffic case: a vendor returning four transient
+        503s inside a twelve-step session that was otherwise productive used
+        to escalate to PAUSE, and to KILL under PARANOID.
+        """
+        hist = []
+        for i in range(12):
+            if i in (2, 4, 7, 10):
+                hist.append(call(i, "fetch", {"u": "/x"}, error="503 unavailable"))
+            else:
+                hist.append(out(i, f"real work {'ab' * (i + 1)}"))
+        sig = self.d.observe(hist)
+        self.assertFalse(sig.tripped)
+        self.assertIn("flaky dependency", sig.message)
+
+    def test_trips_when_failures_dominate_the_window(self):
+        hist = [call(i, "fetch", {"u": "/x"}, error="503 unavailable") for i in range(6)]
+        self.assertTrue(self.d.observe(hist).tripped)
+
+    def test_trips_when_the_agent_reasons_between_identical_retries(self):
+        # Half the window is model output rather than failures, which is
+        # exactly the ratio floor. A storm that "thinks" between attempts is
+        # still a storm.
+        hist = []
+        for i in range(8):
+            hist.append(
+                call(i, "fetch", {"u": "/x"}, error="503 unavailable")
+                if i % 2 == 0
+                else out(i, f"considering alternatives {'ab' * (i + 1)}")
+            )
+        self.assertTrue(self.d.observe(hist).tripped)
+
     def test_covers_failing_model_calls_too(self):
         hist = [out(i, "", error="500 provider error") for i in range(3)]
         self.assertTrue(self.d.observe(hist).tripped)
