@@ -32,6 +32,7 @@ from governor import (
     Governor,
     GovernorStop,
     StepOutcome,
+    default_detectors,
     run_guarded,
 )
 
@@ -199,6 +200,28 @@ def scenario_slow_burn_drift() -> ScenarioResult:
         "slow-burn drift (advisory)",
         "WARN and never higher; run completes",
         f"completed {steps} steps; worst rung: {worst(gov).value}; drift flagged: {drift_flagged}",
+        ok,
+    )
+
+
+def scenario_silent_burn() -> ScenarioResult:
+    """A reasoning model spending its budget and emitting nothing.
+
+    Taken from live traffic rather than imagined: two providers billed
+    thousands of output tokens and returned zero characters. Every
+    text-based detector is blind on such a turn, so without this one the
+    ladder never moves while the meter runs.
+    """
+    gov = Governor(STANDARD)
+    _, stop = drive(gov, lambda i: StepOutcome("", input_tokens=600, output_tokens=1200))
+
+    caught = stop.decision if stop else None
+    names = [s.detector for s in caught.tripped] if caught else []
+    ok = caught is not None and caught.step <= 8 and "empty_output" in names
+    return ScenarioResult(
+        "silent burn (no text, real tokens)",
+        "escalates by step 8, empty_output testifies",
+        f"caught at step {caught.step if caught else '-'}; signals: {sorted(set(names))}",
         ok,
     )
 
@@ -449,6 +472,7 @@ CATCHES = [
     scenario_retry_storm,
     scenario_context_spiral,
     scenario_slow_burn_drift,
+    scenario_silent_burn,
     scenario_distress,
 ]
 
@@ -486,7 +510,8 @@ def main() -> int:
     print("-" * (width + 60))
     print(
         f"       {per_event_us:.1f} us per event  "
-        f"({per_second:,.0f} events/sec, 8 detectors, 60-event window)"
+        f"({per_second:,.0f} events/sec, {len(default_detectors(STANDARD))} detectors, "
+        f"{STANDARD.history_window}-event window)"
     )
 
     failed = [r for r in results if not r.passed]

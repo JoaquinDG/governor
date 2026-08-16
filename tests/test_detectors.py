@@ -19,6 +19,7 @@ from governor import (
     ContextBloatDetector,
     DistressDetector,
     DriftDetector,
+    EmptyOutputDetector,
     Event,
     OscillationDetector,
     RepetitionDetector,
@@ -279,6 +280,39 @@ class TestDrift(unittest.TestCase):
     def test_is_always_marked_advisory(self):
         self.assertTrue(self.d.advisory)
         self.assertTrue(self.d.observe([]).advisory)
+
+
+class TestEmptyOutput(unittest.TestCase):
+    d = EmptyOutputDetector()
+
+    def empty(self, step: int, tokens: int = 800) -> Event:
+        return Event(step=step, kind=MODEL_CALL, text="", output_tokens=tokens)
+
+    def test_trips_on_a_streak_of_billed_but_empty_turns(self):
+        # Observed live twice: a reasoning model spending the whole output
+        # budget thinking and returning nothing, while repetition,
+        # oscillation and distress all report that things look fine.
+        sig = self.d.observe([self.empty(i) for i in range(3)])
+        self.assertTrue(sig.tripped)
+        self.assertIn("returned no text", sig.message)
+
+    def test_silent_on_a_single_empty_turn(self):
+        self.assertFalse(self.d.observe([self.empty(0)]).tripped)
+
+    def test_silent_when_the_turns_are_cheap(self):
+        # A few tokens and no text is a formatting quirk, not a burn.
+        hist = [self.empty(i, tokens=20) for i in range(5)]
+        self.assertFalse(self.d.observe(hist).tripped)
+
+    def test_silent_on_tool_calls_that_carry_no_prose(self):
+        # Native tool-calling frameworks answer with a tool and no text.
+        # Pausing on that would be a false positive on ordinary agent work.
+        hist = [call(i, "search", {"q": f"topic-{i}"}, output_tokens=800) for i in range(5)]
+        self.assertFalse(self.d.observe(hist).tripped)
+
+    def test_streak_breaks_when_the_model_speaks_again(self):
+        hist = [self.empty(0), self.empty(1), out(2, "back with real content"), self.empty(3)]
+        self.assertFalse(self.d.observe(hist).tripped)
 
 
 # Innocent sentences that contain stop-ish or stuck-ish words. Every one of

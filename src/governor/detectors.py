@@ -534,6 +534,54 @@ REQUEST_MARKERS: tuple[str, ...] = (
 
 # Kept as an alias so existing configs and imports keep working. The old
 # list is a subset of what the marker vocabularies now cover.
+@dataclass
+class EmptyOutputDetector:
+    """A model billing output tokens and returning nothing at all.
+
+    Reasoning models spend the output budget thinking before they answer,
+    and when it runs out they return an empty message with the tokens
+    already charged. Live runs hit this at 2500 output tokens and again at
+    4000, both times with zero characters emitted.
+
+    That turn is invisible to every text-based detector at once: repetition,
+    oscillation, and distress all read `text`, and there is no text. A model
+    stuck in a thinking loop can therefore burn budget indefinitely while
+    three of the detectors report that everything looks fine.
+
+    Requires a streak, and ignores turns that carry a tool: a single empty
+    turn is normal in frameworks where the model answers with a tool call
+    and no prose, and pausing on that would be a false positive on ordinary
+    agent work.
+    """
+
+    t: DetectorThresholds = field(default_factory=DetectorThresholds)
+    name: str = field(default="empty_output", init=False)
+    advisory: bool = field(default=False, init=False)
+
+    def observe(self, history: Sequence[Event]) -> Signal:
+        need = self.t.empty_output_consecutive
+        floor = self.t.empty_output_min_tokens
+        streak, burned = 0, 0
+        for e in reversed(list(history)):
+            if e.kind != MODEL_CALL or e.tool:
+                break
+            if e.text.strip() or e.output_tokens < floor:
+                break
+            streak += 1
+            burned += e.output_tokens
+        if streak >= need:
+            return Signal(
+                self.name,
+                TRIPPED,
+                streak,
+                need,
+                min(1.0, 0.6 + 0.15 * streak),
+                f"{streak} consecutive turns billed {burned} output tokens "
+                f"and returned no text",
+            )
+        return Signal(self.name, OK, streak, need, message=f"empty-output streak {streak}")
+
+
 DISTRESS_PHRASES: tuple[str, ...] = STOP_MARKERS
 
 
@@ -620,6 +668,7 @@ def default_detectors(policy=None) -> list[Detector]:
         ToolLoopDetector(t, suppressed=p.polling_tools),
         RetryStormDetector(t),
         OscillationDetector(t),
+        EmptyOutputDetector(t),
         ContextBloatDetector(t),
         VelocityDetector(t),
         DriftDetector(t),

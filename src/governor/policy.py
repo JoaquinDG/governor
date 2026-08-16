@@ -15,12 +15,24 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Mapping
 
+# Weighted by how much a tripped signal is worth, informed by live traffic
+# (see experiments/FINDINGS.md).
+#
+# `retry_storm` moved to the top because it caught every one of the live
+# stuck sessions. `repetition` deliberately did NOT move down, even though
+# it caught none of them: the finding is that it rarely *fires* against
+# modern models, not that it is wrong when it does. Four near-identical
+# outputs in a row is still a runaway, and discounting the evidence would
+# make the detector worse at the one case it does catch. What changed
+# instead is the documentation, which used to present it as the primary
+# defense.
 DEFAULT_WEIGHTS: dict[str, float] = {
     "distress": 1.0,
+    "retry_storm": 1.0,
     "repetition": 1.0,
-    "retry_storm": 0.95,
-    "tool_loop": 0.9,
+    "tool_loop": 0.95,
     "oscillation": 0.9,
+    "empty_output": 0.9,
     "context_bloat": 0.8,
     "velocity": 0.7,
     "drift": 0.6,
@@ -71,6 +83,12 @@ class DetectorThresholds:
     # velocity: token burn rate over a sliding window
     velocity_window: int = 5
     velocity_max_tokens: int = 20_000
+
+    # empty_output: reasoning models billing output tokens and returning no
+    # text. Observed live at 2500 and again at 4000 tokens with zero
+    # characters emitted, which blinds every text-based detector at once.
+    empty_output_min_tokens: int = 200
+    empty_output_consecutive: int = 3
 
     # drift: spend accumulating while no new work targets appear (advisory)
     drift_window: int = 12

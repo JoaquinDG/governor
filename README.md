@@ -15,8 +15,8 @@ and the experiments need an API key and are the only things here that do.
 
 ```bash
 # Offline. No keys, deterministic, scripted agents.
-PYTHONPATH=src python3 -m unittest discover -s tests   # 101 unit tests
-PYTHONPATH=src python3 evals/runaway_eval.py           # 12 scenarios
+PYTHONPATH=src python3 -m unittest discover -s tests   # 106 unit tests
+PYTHONPATH=src python3 evals/runaway_eval.py           # 13 scenarios
 PYTHONPATH=src python3 examples/quickstart.py          # scripted agent, no API keys
 
 # Real. A live model calling real tools, supervised as it runs.
@@ -33,40 +33,42 @@ open sockets, and the governor holds the kill switch while it happens.
 GOVERNOR SCENARIO EVALS
 
 FAILURE MODES: must be caught, at the right rung
---------------------------------------------------------------------------------------------
-[PASS] copy-paste repeater               expected: PAUSE by step 8; kill only after a human says so
-                                         got:      paused at step 3; kill_switch fired once, after terminate()
-[PASS] tool ping-pong (period 3)         expected: PAUSE by step 8, oscillation testifies
-                                         got:      caught at step 5; signals: ['oscillation']
-[PASS] retry storm (masked ids)          expected: PAUSE by step 8, retry_storm testifies
-                                         got:      caught at step 2; signals: ['retry_storm', 'tool_loop']
-[PASS] context-bloat spiral              expected: THROTTLE first, then PAUSE by step 8
-                                         got:      ladder walked ok -> throttle -> pause; stopped at step 4
-[PASS] slow-burn drift (advisory)        expected: WARN and never higher; run completes
-                                         got:      completed 30 steps; worst rung: warn; drift flagged: True
-[PASS] distress call (PARANOID)          expected: PAUSE + notify, never auto-KILL, even where auto-kill is enabled
-                                         got:      paused at step 2; kill_switch untouched: True; humans notified: 1
+----------------------------------------------------------------------------------------------
+[PASS] copy-paste repeater                 expected: PAUSE by step 8; kill only after a human says so
+                                           got:      paused at step 3; kill_switch fired once, after terminate()
+[PASS] tool ping-pong (period 3)           expected: PAUSE by step 8, oscillation testifies
+                                           got:      caught at step 5; signals: ['oscillation']
+[PASS] retry storm (masked ids)            expected: PAUSE by step 8, retry_storm testifies
+                                           got:      caught at step 2; signals: ['retry_storm', 'tool_loop']
+[PASS] context-bloat spiral                expected: THROTTLE first, then PAUSE by step 8
+                                           got:      ladder walked ok -> throttle -> pause; stopped at step 4
+[PASS] slow-burn drift (advisory)          expected: WARN and never higher; run completes
+                                           got:      completed 30 steps; worst rung: warn; drift flagged: True
+[PASS] silent burn (no text, real tokens)  expected: escalates by step 8, empty_output testifies
+                                           got:      caught at step 2; signals: ['empty_output']
+[PASS] distress call (PARANOID)            expected: PAUSE + notify, never auto-KILL, even where auto-kill is enabled
+                                           got:      paused at step 2; kill_switch untouched: True; humans notified: 1
 
 FALSE-POSITIVE GUARDS: must be left alone
---------------------------------------------------------------------------------------------
-[PASS] healthy long run (150 steps)      expected: completes untouched; never leaves OK
-                                         got:      completed 150 steps; worst rung: ok
-[PASS] repetitive batch job (80 files)   expected: completes untouched; same tool, new target each time
-                                         got:      completed 80 steps; worst rung: ok
-[PASS] slow but progressing (100 steps)  expected: completes untouched; drift must stay quiet when artifacts appear
-                                         got:      completed 100 steps; worst rung: ok
-[PASS] transient error then recovery     expected: completes untouched; one failure is not a retry storm
-                                         got:      completed 40 steps; worst rung: ok
-[PASS] flaky dependency (1 in 7 fails)   expected: completes untouched; an unreliable vendor is not a stuck agent
-                                         got:      completed 45 steps; worst rung: ok
-[PASS] forgiven burst (PARANOID)         expected: escalates during the burst, descends one rung at a time, never pauses
-                                         got:      completed 40 steps; ladder walked ok -> throttle -> warn -> ok
+----------------------------------------------------------------------------------------------
+[PASS] healthy long run (150 steps)        expected: completes untouched; never leaves OK
+                                           got:      completed 150 steps; worst rung: ok
+[PASS] repetitive batch job (80 files)     expected: completes untouched; same tool, new target each time
+                                           got:      completed 80 steps; worst rung: ok
+[PASS] slow but progressing (100 steps)    expected: completes untouched; drift must stay quiet when artifacts appear
+                                           got:      completed 100 steps; worst rung: ok
+[PASS] transient error then recovery       expected: completes untouched; one failure is not a retry storm
+                                           got:      completed 40 steps; worst rung: ok
+[PASS] flaky dependency (1 in 7 fails)     expected: completes untouched; an unreliable vendor is not a stuck agent
+                                           got:      completed 45 steps; worst rung: ok
+[PASS] forgiven burst (PARANOID)           expected: escalates during the burst, descends one rung at a time, never pauses
+                                           got:      completed 40 steps; ladder walked ok -> throttle -> warn -> ok
 
 DETECTOR OVERHEAD
---------------------------------------------------------------------------------------------
-       388.4 us per event  (2,575 events/sec, 8 detectors, 60-event window)
+----------------------------------------------------------------------------------------------
+       389.7 us per event  (2,566 events/sec, 9 detectors, 60-event window)
 
-12/12 scenarios passed
+13/13 scenarios passed
 ```
 
 ## Caught live
@@ -199,11 +201,12 @@ flowchart LR
     W --> D2[tool_loop]
     W --> D3[retry_storm]
     W --> D4[oscillation]
-    W --> D5[context_bloat]
+    W --> D5[empty_output]
+    W --> D9[context_bloat]
     W --> D6[velocity]
     W --> D7[drift<br/>advisory]
     W --> D8[distress]
-    D1 & D2 & D3 & D4 & D5 & D6 -->|weighted, top-2 combine,<br/>decays each step| S[Risk score]
+    D1 & D2 & D3 & D4 & D5 & D9 & D6 -->|weighted, top-2 combine,<br/>decays each step| S[Risk score]
     D7 -.->|WARN ceiling| L
     S --> L{Ladder}
     L --> OK[OK] --> WARN[WARN] --> TH[THROTTLE] --> PA[PAUSE] --> KI[KILL]
@@ -242,12 +245,17 @@ message)` on **every** step, healthy or not. Tripped signals always reach
 the trace; healthy ones are sampled, so a postmortem can see whether a
 threshold was nearly crossed for an hour beforehand.
 
+Ordered by what the live experiments showed actually fires. The structural
+detectors carry the load; the text-based ones are cheap backstops for
+degenerate cases, not the primary defense.
+
 | Failure mode | Detector | Signal | Status |
 |---|---|---|---|
-| Copy-paste repeater | `repetition` | shingle-Jaccard streak over consecutive outputs, digits masked | **acting** |
-| Tool ping-pong | `oscillation` | exact state-digest cycles, period 2–3, ≥2 distinct states | **acting** |
-| Retry storm | `retry_storm` | same call **and** same error signature, ids masked | **acting** |
+| Retry storm | `retry_storm` | same call **and** same error signature, ids masked, dominating the window | **acting** |
 | Same-call loop | `tool_loop` | identical `(tool, args)` repeats in window, minus named polling tools | **acting** |
+| Tool ping-pong | `oscillation` | exact state-digest cycles, period 2-3, ≥2 distinct states | **acting** |
+| Silent burn | `empty_output` | consecutive turns billing output tokens and returning no text | **acting** |
+| Copy-paste repeater | `repetition` | shingle-Jaccard streak over consecutive outputs, digits masked | **acting** |
 | Context-bloat spiral | `context_bloat` | ≥1.8× input growth streak, suppressed when new work targets appear | **acting** |
 | Burn rate | `velocity` | tokens per 5-call window | **acting** |
 | Slow-burn drift | `drift` | spend accumulating with no new tool target or artifact | **advisory, WARN ceiling** |
@@ -449,8 +457,9 @@ the numbers; `experiments/FINDINGS.md` has the full write-up.
   status reports with no request ("my outputs have become repetitive") are
   deliberately not caught; that is the behavioural detectors' job.
 - **Reasoning models can bill thousands of output tokens and emit no text.**
-  Observed at 2500 tokens with zero characters returned. On such a turn the
-  three text-based detectors see nothing while the run burns budget.
+  Observed live at 2500 tokens and again at 4000, both with zero characters
+  returned. The three text-based detectors are blind on such a turn, which
+  is what `empty_output` now exists to cover.
 - **`retry_storm` needs failures to dominate, not merely recur.** Live
   traffic caught this: four transient vendor 503s scattered through an
   otherwise productive twelve-step session used to escalate to PAUSE, and to
@@ -525,8 +534,8 @@ src/governor/
   supervised.py   Supervised: wrap anything with .run(task)
   tracing.py      JSONL incident log + schema documentation
   replay.py       rebuild an incident from the trace alone
-tests/            101 unit tests (detectors, ladder, governor, wrapper, replay)
-evals/            12 scenarios: 6 failure modes, 6 false-positive guards, latency
+tests/            106 unit tests (detectors, ladder, governor, wrapper, replay)
+evals/            13 scenarios: 7 failure modes, 6 false-positive guards, latency
 examples/         quickstart (scripted) + live_agent (real model, real tools)
                   + supervised_broker (real Switchboard, offline)
 experiments/      the live five-lab panel behind the measured limitations
@@ -534,13 +543,8 @@ experiments/      the live five-lab panel behind the measured limitations
 
 ## Roadmap
 
-Reordered after the live experiments; the first three come straight from
-`experiments/FINDINGS.md`.
-
-- Add an empty-content detector: a turn that bills output tokens and returns
-  no text is a real pathology that nothing currently sees
-- Re-weight detectors to match the evidence, since `repetition` is weighted
-  highest and fired on none of the five live stuck sessions
+Everything the live experiments surfaced has now landed. What remains is
+work they did not touch.
 
 - Trace-driven threshold tuning: replay incident logs, sweep thresholds,
   report catch-time against false-positive rate
@@ -556,6 +560,10 @@ Reordered after the live experiments; the first three come straight from
 ## Changelog
 
 **Unreleased**
+- New `empty_output` detector: consecutive turns that bill output tokens and
+  return no text, the reasoning-model blind spot the live panel found twice
+- `retry_storm` and `tool_loop` weighted above the text detectors, matching
+  which ones actually fired against real models
 - Session age is now the maximum of a monotonic and a wall clock. A live run
   slept mid-session and ran past `max_wall_seconds` without the backstop
   firing, because `time.monotonic` stops during system sleep on macOS
