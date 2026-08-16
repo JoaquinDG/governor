@@ -15,7 +15,7 @@ and the experiments need an API key and are the only things here that do.
 
 ```bash
 # Offline. No keys, deterministic, scripted agents.
-PYTHONPATH=src python3 -m unittest discover -s tests   # 100 unit tests
+PYTHONPATH=src python3 -m unittest discover -s tests   # 101 unit tests
 PYTHONPATH=src python3 evals/runaway_eval.py           # 12 scenarios
 PYTHONPATH=src python3 examples/quickstart.py          # scripted agent, no API keys
 
@@ -186,6 +186,9 @@ alone.
 **Static limits are backstops.** `max_steps` / `max_cost_usd` /
 `max_wall_seconds` remain as the outermost floor, clearly labelled as such.
 They catch what the behavioural detectors miss, including detector bugs.
+Session age is the maximum of a monotonic and a wall clock, because a live
+run found that monotonic alone stops while a laptop sleeps and let a session
+run 13 seconds past its own budget.
 
 ## The ladder
 
@@ -454,6 +457,12 @@ the numbers; `experiments/FINDINGS.md` has the full write-up.
   KILL under PARANOID. Identical failures must now also make up at least
   half the window, so an unreliable dependency reads as unreliable rather
   than as a stuck agent. A storm that reasons between attempts still trips.
+- **Governor supervises for runaway, not for correctness.** In a live run a
+  model could not reach a required URL, substituted three unrelated local
+  files, wrote them up under the requested title, and reported success. No
+  detector fired, correctly: nothing ran away. A session that quietly
+  delivers the wrong thing is invisible here by construction, and needs a
+  different kind of check.
 - **Healthy real traffic did not trip anything.** Twelve-step genuine
   sessions on four providers stayed at OK under all three presets,
   PARANOID included.
@@ -516,7 +525,7 @@ src/governor/
   supervised.py   Supervised: wrap anything with .run(task)
   tracing.py      JSONL incident log + schema documentation
   replay.py       rebuild an incident from the trace alone
-tests/            100 unit tests (detectors, ladder, governor, wrapper, replay)
+tests/            101 unit tests (detectors, ladder, governor, wrapper, replay)
 evals/            12 scenarios: 6 failure modes, 6 false-positive guards, latency
 examples/         quickstart (scripted) + live_agent (real model, real tools)
                   + supervised_broker (real Switchboard, offline)
@@ -547,6 +556,9 @@ Reordered after the live experiments; the first three come straight from
 ## Changelog
 
 **Unreleased**
+- Session age is now the maximum of a monotonic and a wall clock. A live run
+  slept mid-session and ran past `max_wall_seconds` without the backstop
+  firing, because `time.monotonic` stops during system sleep on macOS
 - `examples/live_agent.py`: a real model driving real tools, supervised as it
   runs, replacing "watch a simulated agent" with a demo that is not simulated
 

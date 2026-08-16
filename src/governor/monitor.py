@@ -88,6 +88,7 @@ class Governor:
         tracer: Callable[[dict], None] | None = None,
         notifier: Callable[[dict], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
+        wall_clock: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
         session_id: str | None = None,
     ) -> None:
@@ -112,6 +113,8 @@ class Governor:
         self._steps = 0
         self._total_cost = 0.0
         self._start = clock()
+        self._wall_clock = wall_clock
+        self._wall_start = wall_clock()
         self.killed = False
         self.decisions: list[Decision] = []
         self.checkpoint: Checkpoint | None = None
@@ -323,9 +326,30 @@ class Governor:
                 f"cost budget exhausted (${self._total_cost:.2f} >= "
                 f"${p.max_cost_usd}): static backstop"
             )
-        if self._clock() - self._start >= p.max_wall_seconds:
+        if self._elapsed() >= p.max_wall_seconds:
             return f"wall-clock budget exhausted ({p.max_wall_seconds}s): static backstop"
         return None
+
+    def _elapsed(self) -> float:
+        """Age of this session, by whichever clock says it is older.
+
+        Two clocks because each is blind to something the other sees.
+        `time.monotonic` ignores the wall clock jumping (NTP corrections,
+        timezone changes, an operator setting the date), but on macOS it
+        also stops during system sleep, so a session spanning a closed lid
+        under-counts its own age. `time.time` sees suspended time but can
+        jump backwards.
+
+        Taking the maximum is the fail-closed direction: whichever clock
+        believes more time has passed wins, and a backstop that fires
+        slightly early is a far better failure than one that never fires.
+
+        Found in a live run, not in a test. A real 30-minute session slept
+        mid-step, and steps at 1805s, 1807s, 1808s, 1811s and 1813s all came
+        back OK against an 1800s budget. Every unit test injected a fake
+        clock, so none of them could have caught it.
+        """
+        return max(self._clock() - self._start, self._wall_clock() - self._wall_start)
 
     # -- scoring ---------------------------------------------------------------
 

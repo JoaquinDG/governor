@@ -229,6 +229,28 @@ class TestBackstops(unittest.TestCase):
         self.assertIs(decision.action, Action.KILL)
         self.assertIn("wall-clock", decision.reason)
 
+    def test_wall_clock_backstop_survives_a_suspended_monotonic_clock(self):
+        """The bug a live run found and every unit test missed.
+
+        macOS stops `time.monotonic` while the machine sleeps. A session
+        that spans a closed lid under-counts its own age, and the outermost
+        floor, the one advertised as catching everything including detector
+        bugs, silently never fires.
+        """
+        frozen = iter([0.0, 0.0, 1.0, 1.0, 2.0, 2.0])  # monotonic barely moves
+        wall = iter([0.0, 0.0, 5000.0, 5000.0, 5001.0, 5001.0])  # the world moved on
+        policy = GovernorPolicy(name="t", max_wall_seconds=60, require_human_for_kill=False)
+        gov = Governor(
+            policy,
+            kill_switch=lambda r: None,
+            clock=lambda: next(frozen),
+            wall_clock=lambda: next(wall),
+        )
+        gov.observe(model_event(0, "one"))
+        decision = gov.observe(model_event(1, "two"))
+        self.assertIs(decision.action, Action.KILL)
+        self.assertIn("wall-clock", decision.reason)
+
     def test_backstop_breach_pauses_when_a_human_owns_the_kill(self):
         policy = GovernorPolicy(name="t", max_steps=3)
         gov = Governor(policy)
