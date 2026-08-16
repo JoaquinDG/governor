@@ -13,3 +13,4 @@ traces/
 experiments/results/*.jsonl
 !experiments/results/summary.jsonl
 experiments/results/*.json
+traces/live_workspace/
