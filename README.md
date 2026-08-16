@@ -99,7 +99,12 @@ LIVE AGENT: anthropic (claude-haiku-4-5-20251001), task 'stuck'
 ```
 
 Two seconds, two detectors testifying, state preserved, and the plug pulled
-only after a human confirmed. The same binary run with `healthy` gives the
+only after a human confirmed. DeepSeek behaves the same way. GPT-4.1-mini
+does not loop at all on this task: it tries a different URL once, then
+reports failure, and the governor correctly does nothing. Whether an
+impossible task becomes a runaway turns out to depend on who is driving,
+which is an argument for running eight cheap detectors at once rather than
+one clever one. The same binary run with `healthy` gives the
 other half of the claim: a real agent reads three real files, writes a real
 `findings.md`, finishes on its own at step 5, and the governor never leaves
 OK.
