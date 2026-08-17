@@ -18,8 +18,9 @@ and the experiments need an API key and are the only things here that do.
 
 ```bash
 # Offline. No keys, deterministic, scripted agents.
-PYTHONPATH=src python3 -m unittest discover -s tests   # 115 unit tests
+PYTHONPATH=src python3 -m unittest discover -s tests   # 145 unit tests
 PYTHONPATH=src python3 evals/runaway_eval.py           # 13 scenarios
+PYTHONPATH=src python3 evals/threshold_sweep.py        # what the thresholds cost
 PYTHONPATH=src python3 examples/quickstart.py          # scripted agent, no API keys
 
 # Real. A live model calling real tools, supervised as it runs.
@@ -305,6 +306,56 @@ PAUSE is just a slow KILL: the run is dead either way, and waiting for a
 human who isn't there only extends the billing. It still cannot be talked
 into a kill by the run it is watching.
 
+## Tuning the thresholds
+
+The presets above are defaults, and a default is a guess about someone
+else's workload. `evals/threshold_sweep.py` replays a labelled corpus under
+policies that were never shipped and prints the tradeoff that actually
+decides a threshold: how early the runaways are stopped, against how much
+healthy work is stopped with them.
+
+```
+PYTHONPATH=src python3 evals/threshold_sweep.py [your-trace.jsonl ...]
+```
+
+```
+LADDER THRESHOLDS: where the rungs sit
+policy         ladder (w/t/p/k)                 caught  median step  false pos  disturbed
+-----------------------------------------------------------------------------------------
+gentle         0.5 / 0.7 / 0.85 / 0.95             6/6          2.5        0/5          0
+standard       0.4 / 0.6 / 0.75 / 0.9              6/6          2.5        0/5          1
+paranoid       0.3 / 0.45 / 0.6 / 0.75             6/6          2.5        0/5          1
+standard x0.5  0.2 / 0.3 / 0.375 / 0.45            6/6          2.5        1/5          0
+                 interrupted: justified burst
+standard x0.7  0.28 / 0.42 / 0.525 / 0.63          6/6          2.5        0/5          1
+standard x0.85 0.34 / 0.51 / 0.6375 / 0.765        6/6          2.5        0/5          1
+standard x1.15 0.46 / 0.69 / 0.8625 / 1.0          6/6          2.5        0/5          1
+standard x1.3  0.52 / 0.78 / 0.975 / 1.0           5/6          4.0        0/5          0
+                 missed: silent burn
+```
+
+Three things this measured, none of which were obvious beforehand:
+
+- **The shipped ladder has margin in both directions.** Halving it starts
+  interrupting healthy work; raising it by a third starts missing the
+  silent-burn case. `STANDARD` sits between those edges rather than on one.
+- **Moving the ladder barely changes catch *time*.** The median holds at
+  2.5 across almost the whole grid, because a tripped detector usually
+  clears several rungs in one step. Where the rungs sit decides *whether* a
+  runaway is caught, not when.
+- **What decides when is how much evidence a detector demands**, which is
+  the second grid the sweep prints. Raising `empty_output_consecutive` from
+  3 to 5 pushes the median catch step from 2.5 to 3.5. Lowering
+  `tool_loop_repeat` from 3 to 2 costs a false positive: the flaky-vendor
+  run gets stopped for retrying a call twice, which is the exact mistake a
+  live trace caught once already.
+
+Point it at your own incidents by passing trace files, which is the
+intended workflow: sweep against your traffic, not this repository's
+fixtures. Read `governor.tuning` if you want the harness directly rather
+than through the eval. Note the limitation in [Limitations](#limitations):
+only sessions that paused carry replayable events today.
+
 ## Wiring it in
 
 Wrap your whole step loop:
@@ -491,9 +542,15 @@ the numbers; `experiments/FINDINGS.md` has the full write-up.
   human sees it immediately.
 - **Thresholds are tuned against synthetic scenarios**, then sanity-checked
   against roughly 200 live calls across five labs. That is a defensible
-  starting point, not a calibration for your workload. The trace format
-  exists so you can re-tune against your own traffic; doing that
-  automatically is on the roadmap, not in the box.
+  starting point, not a calibration for your workload. `evals/threshold_sweep.py`
+  measures what moving them costs, on this repo's corpus or on your own
+  traces (see "Tuning the thresholds"), but the shipped defaults are still
+  defaults.
+- **Only paused sessions can be re-tuned from their trace.** The incident
+  log records verdicts, and preserves raw events only in the checkpoint a
+  PAUSE captures. So a trace can answer "would a jumpier policy have caught
+  this sooner?" and cannot answer "would a calmer policy have let it
+  finish?", because a run that finished left no events behind to replay.
 - **Overhead is ~0.4 ms per event** with a saturated 60-event window
   (measured by the eval, printed above). Fast enough that supervision is
   never the bottleneck, and far short of "free": every detector rescans
@@ -528,7 +585,7 @@ is that the file is the record and the renderer is disposable.
 src/governor/
   events.py       Event: the governor's only view of a run
   policy.py       GovernorPolicy + DetectorThresholds + GENTLE / STANDARD / PARANOID
-  detectors.py    8 deterministic detectors + Signal
+  detectors.py    9 deterministic detectors + Signal
   actions.py      the five rungs
   ladder.py       transition rules, hysteresis, illegal-move rejection
   throttle.py     what THROTTLE actually does
@@ -537,9 +594,11 @@ src/governor/
   supervised.py   Supervised: wrap anything with .run(task)
   tracing.py      JSONL incident log + schema documentation
   replay.py       rebuild an incident from the trace alone
+  tuning.py       replay labelled streams under policies you have not shipped
 CITATION.cff      machine-readable citation; drives GitHub's "Cite this repository"
-tests/            115 unit tests (detectors, ladder, governor, wrapper, replay)
+tests/            145 unit tests (detectors, ladder, governor, wrapper, replay, tuning)
 evals/            13 scenarios: 7 failure modes, 6 false-positive guards, latency
+                  + threshold_sweep: catch time against false positives
 examples/         quickstart (scripted) + live_agent (real model, real tools)
                   + supervised_broker (real Switchboard, offline)
 experiments/      the live five-lab panel behind the measured limitations
@@ -550,8 +609,10 @@ experiments/      the live five-lab panel behind the measured limitations
 Everything the live experiments surfaced has now landed. What remains is
 work they did not touch.
 
-- Trace-driven threshold tuning: replay incident logs, sweep thresholds,
-  report catch-time against false-positive rate
+- Event-level tracing, so a session that never paused is still replayable
+  under a different policy. The sweep harness has landed; what it cannot
+  yet see is the healthy runs, which are exactly the ones a calmer policy
+  needs to be judged against
 - Per-detector suppressions with recorded justification, beyond the
   polling-tool list
 - Async and streaming supervision, so a single very long step is visible
@@ -577,12 +638,15 @@ The paper reports the August 2026 values: 109 unit tests, 13 of 13
 scenarios, and detector overhead of about 0.4 ms per event on a saturated
 60-event window.
 
-Today this repository runs **115 unit tests** and **13 of 13 scenarios**,
-at about 0.4 ms per event. The six tests added since publication are the
-guards in `tests/test_paper_claims.py` and `tests/test_version.py` that keep
-this section and the frozen paths honest; no scenario, threshold or measured
-result changed. Where the repository moves further past the paper, this
-README will say so here rather than drifting quietly.
+Today this repository runs **145 unit tests** and **13 of 13 scenarios**,
+at about 0.4 ms per event. Six of the added tests are the guards in
+`tests/test_paper_claims.py` and `tests/test_version.py` that keep this
+section and the frozen paths honest. The remaining thirty cover the tuning
+harness described above, which is new work rather than a correction: no
+scenario, threshold or measured result from the paper has changed, and the
+sweep's finding is that the published defaults sit where the paper said
+they do. Where the repository moves further past the paper, this README
+will say so here rather than drifting quietly.
 
 ## Citation
 

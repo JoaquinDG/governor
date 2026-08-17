@@ -27,6 +27,11 @@ jobs:
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
       - name: Scenario evals
         run: PYTHONPATH=src python3 evals/runaway_eval.py
+      # Not gating on a number: the sweep reports a tradeoff, and the
+      # assertions about it live in tests/test_tuning.py. It runs here so
+      # the harness cannot rot silently while nobody is re-tuning anything.
+      - name: Threshold sweep
+        run: PYTHONPATH=src python3 evals/threshold_sweep.py
       - name: Quickstart demo and trace replay
         run: |
           PYTHONPATH=src python3 examples/quickstart.py
