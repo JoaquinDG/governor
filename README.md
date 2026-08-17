@@ -528,7 +528,7 @@ is that the file is the record and the renderer is disposable.
 src/governor/
   events.py       Event: the governor's only view of a run
   policy.py       GovernorPolicy + DetectorThresholds + GENTLE / STANDARD / PARANOID
-  detectors.py    8 deterministic detectors + Signal
+  detectors.py    9 deterministic detectors + Signal
   actions.py      the five rungs
   ladder.py       transition rules, hysteresis, illegal-move rejection
   throttle.py     what THROTTLE actually does
