@@ -18,7 +18,7 @@ and the experiments need an API key and are the only things here that do.
 
 ```bash
 # Offline. No keys, deterministic, scripted agents.
-PYTHONPATH=src python3 -m unittest discover -s tests   # 115 unit tests
+PYTHONPATH=src python3 -m unittest discover -s tests   # 116 unit tests
 PYTHONPATH=src python3 evals/runaway_eval.py           # 13 scenarios
 PYTHONPATH=src python3 examples/quickstart.py          # scripted agent, no API keys
 
@@ -538,7 +538,7 @@ src/governor/
   tracing.py      JSONL incident log + schema documentation
   replay.py       rebuild an incident from the trace alone
 CITATION.cff      machine-readable citation; drives GitHub's "Cite this repository"
-tests/            115 unit tests (detectors, ladder, governor, wrapper, replay)
+tests/            116 unit tests (detectors, ladder, governor, wrapper, replay)
 evals/            13 scenarios: 7 failure modes, 6 false-positive guards, latency
 examples/         quickstart (scripted) + live_agent (real model, real tools)
                   + supervised_broker (real Switchboard, offline)
@@ -577,8 +577,8 @@ The paper reports the August 2026 values: 109 unit tests, 13 of 13
 scenarios, and detector overhead of about 0.4 ms per event on a saturated
 60-event window.
 
-Today this repository runs **115 unit tests** and **13 of 13 scenarios**,
-at about 0.4 ms per event. The six tests added since publication are the
+Today this repository runs **116 unit tests** and **13 of 13 scenarios**,
+at about 0.4 ms per event. The seven tests added since publication are the
 guards in `tests/test_paper_claims.py` and `tests/test_version.py` that keep
 this section and the frozen paths honest; no scenario, threshold or measured
 result changed. Where the repository moves further past the paper, this

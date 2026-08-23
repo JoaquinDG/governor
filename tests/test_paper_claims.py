@@ -34,6 +34,36 @@ def readme() -> str:
     return (ROOT / "README.md").read_text()
 
 
+# Spelled-out counts are checked alongside digits because the README uses
+# both, and the drift this guards against appeared in the prose spelling.
+WORD_NUMBERS = {
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+}
+
+DETECTOR_COUNT = re.compile(
+    r"\b(\d+|" + "|".join(WORD_NUMBERS) + r")\s+(?:\w+\s+){0,2}?detectors\b",
+    re.IGNORECASE,
+)
+
+
+def live_readme() -> str:
+    """The README with the changelog cut off.
+
+    A changelog records what a past release shipped, so "7 detectors" stays
+    true in the 0.1.0 entry forever. Only present-tense prose has to agree
+    with the code, and folding history into the check would force a choice
+    between a false failure and rewriting the record.
+    """
+    return readme().split("## Changelog", 1)[0]
+
+
 class TestFrozenPaths(unittest.TestCase):
     def test_every_cited_path_still_exists(self):
         for rel in FROZEN_PATHS:
@@ -83,6 +113,28 @@ class TestCitedNumbers(unittest.TestCase):
             stated,
             f"the README (and the paper) say {stated} scenarios; the eval defines {actual}",
         )
+
+    def test_every_stated_detector_count_matches_the_code(self):
+        """Checks every claim, not one known line.
+
+        The count went stale in two places at once when empty_output landed,
+        in two different spellings, and the scorecard four lines above one of
+        them was already printing the right number. Pinning a single line
+        would have left the other wrong.
+        """
+        from governor.detectors import default_detectors
+
+        actual = len(default_detectors())
+        claims = DETECTOR_COUNT.findall(live_readme())
+        self.assertTrue(claims, "the README no longer states a detector count")
+        for claim in claims:
+            with self.subTest(claim=claim):
+                stated = WORD_NUMBERS.get(claim.lower()) or int(claim)
+                self.assertEqual(
+                    stated,
+                    actual,
+                    f"the README says {claim} detectors; the code registers {actual}",
+                )
 
     def test_the_citation_metadata_agrees_across_files(self):
         cff = (ROOT / "CITATION.cff").read_text()
