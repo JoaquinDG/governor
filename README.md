@@ -108,7 +108,7 @@ only after a human confirmed. DeepSeek behaves the same way. GPT-4.1-mini
 does not loop at all on this task: it tries a different URL once, then
 reports failure, and the governor correctly does nothing. Whether an
 impossible task becomes a runaway turns out to depend on who is driving,
-which is an argument for running eight cheap detectors at once rather than
+which is an argument for running nine cheap detectors at once rather than
 one clever one. The same binary run with `healthy` gives the
 other half of the claim: a real agent reads three real files, writes a real
 `findings.md`, finishes on its own at step 5, and the governor never leaves
@@ -528,7 +528,7 @@ is that the file is the record and the renderer is disposable.
 src/governor/
   events.py       Event: the governor's only view of a run
   policy.py       GovernorPolicy + DetectorThresholds + GENTLE / STANDARD / PARANOID
-  detectors.py    8 deterministic detectors + Signal
+  detectors.py    9 deterministic detectors + Signal
   actions.py      the five rungs
   ladder.py       transition rules, hysteresis, illegal-move rejection
   throttle.py     what THROTTLE actually does
